@@ -1,0 +1,149 @@
+package debrief
+
+import (
+	"fmt"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"git.sr.ht/~klahr/doing-it-right/client/components"
+	"git.sr.ht/~klahr/doing-it-right/protocol"
+)
+
+// Model is the debrief phase view.
+type Model struct {
+	debrief *protocol.DebriefMsg
+	width   int
+	height  int
+}
+
+func New() Model {
+	return Model{}
+}
+
+// HandleDebrief stores the debrief data for display.
+func (m *Model) HandleDebrief(msg protocol.DebriefMsg) {
+	m.debrief = &msg
+}
+
+func (m Model) Init() tea.Cmd { return nil }
+
+func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+	case tea.KeyMsg:
+		if msg.String() == "ctrl+c" || msg.String() == "q" {
+			return m, tea.Quit
+		}
+	}
+	return m, nil
+}
+
+func (m Model) View() string {
+	if m.debrief == nil {
+		content := components.TitleStyle.Render("Debrief") + "\n\n" +
+			components.SubtleStyle.Render("Waiting for debrief data...")
+		if m.width > 0 && m.height > 0 {
+			return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
+		}
+		return content
+	}
+
+	var sb strings.Builder
+	d := m.debrief
+
+	// Outcome header
+	outcomeStyle := components.SuccessStyle
+	if d.Outcome == "failure" {
+		outcomeStyle = components.ErrorStyle
+	} else if d.Outcome == "partial" {
+		outcomeStyle = components.WarningStyle
+	}
+	sb.WriteString(components.TitleStyle.Render("Debrief") + "  " +
+		outcomeStyle.Render(strings.ToUpper(d.Outcome)) + "\n\n")
+
+	if d.Summary != "" {
+		sb.WriteString("  " + d.Summary + "\n\n")
+	}
+
+	// Per-diver stats
+	for _, diver := range d.Divers {
+		nameStyle := components.ActiveStyle
+		sb.WriteString("  " + nameStyle.Render(diver.DisplayName) + "\n")
+		sb.WriteString(fmt.Sprintf("    Max depth: %.1f m   Avg: %.1f m   Runtime: %.1f min\n",
+			diver.MaxDepthM, diver.AvgDepthM, diver.RunTimeMin))
+		sb.WriteString(fmt.Sprintf("    Gas used: %.0f L   Max PPO2: %.2f   Peak CNS: %.0f%%\n",
+			diver.GasConsumedL, diver.MaxPPO2, diver.PeakCNSPct))
+		sb.WriteString(fmt.Sprintf("    Max END: %.0f m   Peak stress: %.0f%%\n",
+			diver.MaxENDM, diver.PeakStressPct))
+
+		statusStyle := lipgloss.NewStyle()
+		switch diver.FinalStatus {
+		case protocol.StatusSurfaced:
+			statusStyle = components.SuccessStyle
+		case protocol.StatusDead:
+			statusStyle = components.ErrorStyle
+		}
+		sb.WriteString(fmt.Sprintf("    Final status: %s\n", statusStyle.Render(string(diver.FinalStatus))))
+
+		// Depth profile spark line
+		if len(diver.DepthProfile) > 0 {
+			profileWidth := 40
+			w := m.width
+			if w <= 0 {
+				w = 80
+			}
+			if w-16 < profileWidth {
+				profileWidth = w - 16
+			}
+			if profileWidth < 10 {
+				profileWidth = 10
+			}
+
+			maxD := 0.0
+			for _, p := range diver.DepthProfile {
+				if p.DepthM > maxD {
+					maxD = p.DepthM
+				}
+			}
+
+			if maxD > 0 {
+				sb.WriteString("    Profile: ")
+				// Sample the profile down to profileWidth points
+				nPoints := len(diver.DepthProfile)
+				chars := []string{"▁", "▂", "▃", "▅", "█"}
+				for col := 0; col < profileWidth; col++ {
+					idx := col * nPoints / profileWidth
+					if idx >= nPoints {
+						idx = nPoints - 1
+					}
+					p := diver.DepthProfile[idx]
+					barH := int(p.DepthM / maxD * float64(len(chars)-1))
+					if barH >= len(chars) {
+						barH = len(chars) - 1
+					}
+					if barH < 0 {
+						barH = 0
+					}
+					sb.WriteString(chars[barH])
+				}
+				sb.WriteString(fmt.Sprintf(" (%.0fm max)\n", maxD))
+			}
+		}
+
+		sb.WriteString("\n")
+	}
+
+	sb.WriteString("  " + components.SubtleStyle.Render("q: quit"))
+
+	content := sb.String()
+	if m.width > 0 && m.height > 0 {
+		return lipgloss.NewStyle().Width(m.width).Height(m.height).Render(content)
+	}
+	return content
+}
+
+func (m *Model) SetSize(w, h int) { m.width = w; m.height = h }

@@ -1,0 +1,375 @@
+package sim
+
+import (
+	"sync"
+
+	"git.sr.ht/~klahr/doing-it-right/protocol"
+	"git.sr.ht/~klahr/doing-it-right/server/sim/buoyancy"
+	"git.sr.ht/~klahr/doing-it-right/server/sim/deco"
+	"git.sr.ht/~klahr/doing-it-right/server/sim/environment"
+	"git.sr.ht/~klahr/doing-it-right/server/sim/gas"
+	"git.sr.ht/~klahr/doing-it-right/server/sim/physiology"
+	"git.sr.ht/~klahr/doing-it-right/server/sim/resolve"
+)
+
+
+// DiverState holds the full internal state of a diver during the simulation.
+type DiverState struct {
+	PlayerID    string
+	DisplayName string
+	DepthM      float64
+	Cylinders   []gas.Cylinder
+	ActiveGas   int
+	DecoModel   *deco.Model
+	Physio      *physiology.State
+	Buoyancy    *buoyancy.Model
+	Status      protocol.DiverStatus
+	RunTimeMin  float64
+	MaxDepthM   float64
+	DepthSum    float64 // for avg depth
+	DepthCount  int
+	GasConsumed float64
+	MaxPPO2     float64
+	MaxENDM     float64
+	Profile     []protocol.DepthRecord
+	RateMMin    float64 // current vertical velocity for View() (m/min, positive=descend)
+}
+
+// Engine manages the simulation state for all divers.
+type Engine struct {
+	Divers  []*DiverState
+	Site    *environment.Site
+	Tick    int
+	TurnMin float64 // duration of one tick in minutes
+
+	mu         sync.Mutex
+	wingInputs map[string]float64          // current wing input per player (-1, 0, +1)
+	commands   map[string][]protocol.Action // queued discrete commands per player
+}
+
+// NewEngine creates a new sim engine from a plan and player list.
+func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, players []protocol.PlayerInfo) *Engine {
+	site := environment.NewSite(scenario)
+
+	turnMin := 0.1 / 60.0 // 1 tick = 0.1 seconds of sim time
+	gfLow := 30
+	gfHigh := 70
+	if plan != nil {
+		if plan.GFLow > 0 {
+			gfLow = plan.GFLow
+		}
+		if plan.GFHigh > 0 {
+			gfHigh = plan.GFHigh
+		}
+	}
+
+	divers := make([]*DiverState, len(players))
+	for i, p := range players {
+		cyls := makeCylinders(plan, scenario)
+		divers[i] = &DiverState{
+			PlayerID:    p.ID,
+			DisplayName: p.DisplayName,
+			DepthM:      0,
+			Cylinders:   cyls,
+			ActiveGas:   0,
+			DecoModel:   deco.NewModel(gfLow, gfHigh),
+			Physio:      physiology.NewState(),
+			Buoyancy:    buoyancy.NewModel(),
+			Status:      protocol.StatusOK,
+		}
+	}
+
+	wingInputs := make(map[string]float64, len(players))
+	commands := make(map[string][]protocol.Action, len(players))
+	for _, p := range players {
+		wingInputs[p.ID] = 0
+	}
+
+	return &Engine{
+		Divers:     divers,
+		Site:       site,
+		Tick:       0,
+		TurnMin:    turnMin,
+		wingInputs: wingInputs,
+		commands:   commands,
+	}
+}
+
+func makeCylinders(plan *protocol.DivePlan, scenario *protocol.Scenario) []gas.Cylinder {
+	var cyls []gas.Cylinder
+
+	// Use plan cylinders if available, else scenario defaults
+	var src []protocol.CylinderState
+	if plan != nil && len(plan.Cylinders) > 0 {
+		src = plan.Cylinders
+	} else if scenario != nil && len(scenario.AvailableCylinders) > 0 {
+		src = scenario.AvailableCylinders
+	}
+
+	if len(src) == 0 {
+		// Default: single AL80 with air
+		src = []protocol.CylinderState{{
+			GasMix:        protocol.GasMix{Label: "Air", FO2: 0.21, FHe: 0, FN2: 0.79, MOD: 56.7},
+			VolumeLiters:  11.1,
+			StartPressure: 207,
+			Pressure:      207,
+			IsActive:      true,
+		}}
+	}
+
+	for _, s := range src {
+		cyls = append(cyls, gas.CylinderFromProto(s))
+	}
+	if len(cyls) > 0 {
+		cyls[0].IsActive = true
+	}
+	return cyls
+}
+
+// SetWingInput updates the current wing input for a player.
+// Called from WS handler when client sends set_rate.
+// Values: +1 = inflate, -1 = deflate, 0 = hold.
+func (e *Engine) SetWingInput(playerID string, input float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.wingInputs[playerID] = input
+}
+
+// QueueCommand queues a discrete command (gas switch, DSMB, abort) for a player.
+// Called from WS handler when client sends command.
+func (e *Engine) QueueCommand(playerID string, action protocol.Action) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.commands[playerID] = append(e.commands[playerID], action)
+}
+
+// ResolveTick processes one tick of simulation and returns a TickMsg.
+func (e *Engine) ResolveTick() protocol.TickMsg {
+	e.Tick++
+
+	// Snapshot wing inputs and drain commands under lock
+	e.mu.Lock()
+	wingInputs := make(map[string]float64, len(e.wingInputs))
+	for k, v := range e.wingInputs {
+		wingInputs[k] = v
+	}
+	commands := make(map[string][]protocol.Action, len(e.commands))
+	for k, v := range e.commands {
+		commands[k] = v
+	}
+	e.commands = make(map[string][]protocol.Action, len(e.Divers))
+	e.mu.Unlock()
+
+	// Build actions map: one action per diver per tick
+	// Commands override movement for that tick (gas switch = pause movement)
+	actions := make(map[string]protocol.Action, len(e.Divers))
+	for _, d := range e.Divers {
+		pid := d.PlayerID
+		cmds := commands[pid]
+		if len(cmds) > 0 {
+			// Execute first queued command; rest carry over next tick
+			actions[pid] = cmds[0]
+			if len(cmds) > 1 {
+				e.mu.Lock()
+				e.commands[pid] = append(e.commands[pid], cmds[1:]...)
+				e.mu.Unlock()
+			}
+		} else {
+			// Wing input: always use ActionSetRate with the wing input value
+			// Physics runs even when input is 0 (momentum continues)
+			input := wingInputs[pid]
+			actions[pid] = protocol.Action{Type: protocol.ActionSetRate, Rate: input}
+		}
+	}
+
+	// Build DiverData refs for the resolve pipeline
+	diverData := make([]resolve.DiverData, len(e.Divers))
+	for i, d := range e.Divers {
+		diverData[i] = resolve.DiverData{
+			PlayerID:   d.PlayerID,
+			DepthM:     d.DepthM,
+			Cylinders:  d.Cylinders,
+			ActiveGas:  d.ActiveGas,
+			DecoModel:  d.DecoModel,
+			Physio:     d.Physio,
+			Buoyancy:   d.Buoyancy,
+			Status:     d.Status,
+			RunTimeMin: d.RunTimeMin,
+			MaxDepthM:  d.MaxDepthM,
+		}
+	}
+
+	ctx := &resolve.TurnContext{
+		TurnNumber: e.Tick,
+		TurnMin:    e.TurnMin,
+		Actions:    actions,
+		Site:       e.Site,
+	}
+
+	turnResults := resolve.ResolveTurn(ctx, diverData)
+
+	// Copy results back to engine state
+	narrations := make([]string, 0, len(e.Divers))
+	var tickEvents []protocol.TickDiverEvents
+
+	for i, d := range e.Divers {
+		dd := &diverData[i]
+		d.DepthM = dd.DepthM
+		d.Cylinders = dd.Cylinders
+		d.ActiveGas = dd.ActiveGas
+		d.Status = dd.Status
+		d.RunTimeMin = dd.RunTimeMin
+		d.MaxDepthM = dd.MaxDepthM
+		d.RateMMin = d.Buoyancy.VelocityMMin()
+
+		// Track depth stats + profile
+		d.DepthSum += d.DepthM
+		d.DepthCount++
+		d.Profile = append(d.Profile, protocol.DepthRecord{
+			TimeMin: d.RunTimeMin,
+			DepthM:  d.DepthM,
+		})
+
+		// Track max PPO2 and END
+		if d.ActiveGas < len(d.Cylinders) {
+			ppo2 := d.Cylinders[d.ActiveGas].Mix.FO2 * (d.DepthM/10 + 1.0)
+			if ppo2 > d.MaxPPO2 {
+				d.MaxPPO2 = ppo2
+			}
+			endM := physiology.END(d.DepthM, d.Cylinders[d.ActiveGas].Mix.FN2)
+			if endM > d.MaxENDM {
+				d.MaxENDM = endM
+			}
+		}
+
+		// Track gas consumed
+		consumed := gas.ConsumptionLiters(
+			gas.DefaultSAC, d.DepthM, e.TurnMin,
+			d.Physio.Workload, d.Physio.StressMultiplier(), d.Physio.ColdMultiplier(),
+		)
+		d.GasConsumed += consumed
+
+		if len(turnResults[i].Events) > 0 {
+			tickEvents = append(tickEvents, protocol.TickDiverEvents{
+				PlayerID: d.PlayerID,
+				Events:   turnResults[i].Events,
+			})
+		}
+		if turnResults[i].Narration != "" {
+			narrations = append(narrations, turnResults[i].Narration)
+		}
+	}
+
+	narration := ""
+	if len(narrations) > 0 {
+		narration = narrations[0]
+		for _, n := range narrations[1:] {
+			narration += " " + n
+		}
+	}
+
+	return protocol.TickMsg{
+		Tick:      e.Tick,
+		Divers:    e.AllDiverViews(),
+		Events:    tickEvents,
+		Narration: narration,
+	}
+}
+
+// AllDiverViews returns client-visible state for all divers.
+func (e *Engine) AllDiverViews() []protocol.DiverStateView {
+	views := make([]protocol.DiverStateView, len(e.Divers))
+	for i, d := range e.Divers {
+		views[i] = d.View()
+	}
+	return views
+}
+
+// CompletionReason returns a description of why the dive ended.
+func (e *Engine) CompletionReason() string {
+	allSurfaced := true
+	anyDead := false
+	for _, d := range e.Divers {
+		if d.Status == protocol.StatusDead {
+			anyDead = true
+		}
+		if d.Status != protocol.StatusSurfaced {
+			allSurfaced = false
+		}
+	}
+	if anyDead {
+		return "emergency"
+	}
+	if allSurfaced {
+		return "surfaced"
+	}
+	return "abort"
+}
+
+// IsComplete returns true if the dive is over (all surfaced, dead, or aborted).
+func (e *Engine) IsComplete() bool {
+	for _, d := range e.Divers {
+		if d.Status != protocol.StatusSurfaced && d.Status != protocol.StatusDead {
+			return false
+		}
+	}
+	return true
+}
+
+// View returns the client-visible state for a diver.
+func (d *DiverState) View() protocol.DiverStateView {
+	cyls := make([]protocol.CylinderState, len(d.Cylinders))
+	for i, c := range d.Cylinders {
+		cyls[i] = c.ToProto()
+	}
+
+	avgDepth := 0.0
+	if d.DepthCount > 0 {
+		avgDepth = d.DepthSum / float64(d.DepthCount)
+	}
+
+	ppo2 := 0.0
+	if d.ActiveGas < len(d.Cylinders) {
+		ppo2 = d.Cylinders[d.ActiveGas].Mix.FO2 * (d.DepthM/10 + 1.0)
+	}
+
+	ndl, ceiling, tts := 0.0, 0.0, 0.0
+	endM := 0.0
+	if d.ActiveGas < len(d.Cylinders) {
+		mix := d.Cylinders[d.ActiveGas].Mix
+		if d.DecoModel != nil {
+			ndl = d.DecoModel.NDL(d.DepthM, mix)
+			ceiling = d.DecoModel.Ceiling()
+			tts = d.DecoModel.TTS(d.DepthM, mix)
+		}
+		endM = physiology.END(d.DepthM, mix.FN2)
+	}
+
+	return protocol.DiverStateView{
+		PlayerID:     d.PlayerID,
+		DisplayName:  d.DisplayName,
+		DepthM:       d.DepthM,
+		Cylinders:    cyls,
+		ActiveGas:    d.ActiveGas,
+		PPO2:         ppo2,
+		ENDAM:        endM,
+		NDLMin:       ndl,
+		CeilingM:     ceiling,
+		TTSMin:       tts,
+		StressPct:    d.Physio.StressPct,
+		CNSPct:       d.Physio.CNSPct,
+		Narcosis:     protocol.NarcosisSeverity(d.Physio.NarcosisSev),
+		ColdPct:      d.Physio.ColdPct,
+		FatiguePct:   d.Physio.FatiguePct,
+		Workload:     d.Physio.Workload,
+		RateMMin:     d.RateMMin,
+		WingGasL:     d.Buoyancy.WingGasL,
+		WingCapL:     buoyancy.WingCapL,
+		BuoyancyKg:   d.Buoyancy.NetBuoyancyKg(d.DepthM),
+		Status:       d.Status,
+		RunTimeMin:   d.RunTimeMin,
+		MaxDepthM:    d.MaxDepthM,
+		AvgDepthM:    avgDepth,
+		GasConsumedL: d.GasConsumed,
+	}
+}

@@ -1,0 +1,101 @@
+package buoyancy
+
+import "math"
+
+// Physics constants (tunable for gameplay).
+const (
+	WingCapL       = 25.0  // wing capacity in surface-equivalent liters
+	OverweightKg   = 8.0   // diver weight minus body+tank displacement (before suit/wing)
+	SuitBuoyKg     = 6.15  // suit buoyancy at surface (6L * 1.025 kg/L)
+	SuitCompExp    = 0.30  // neoprene compression exponent
+	WaterDensity   = 1.025 // kg/L saltwater
+	DiverMassKg    = 90.0  // total mass for F=ma
+	DragK          = 1000.0 // drag coefficient (very high for gameplay — compensates for no lung control)
+	InflateRateLPS = 0.5   // max wing inflate rate (L/s)
+	DeflateRateLPS = 1.0   // max wing deflate rate (L/s)
+	MaxDescentMS   = 0.5   // hard clamp (30 m/min)
+	MaxAscentMS    = 0.3   // hard clamp (18 m/min)
+	G              = 9.81  // m/s^2
+)
+
+// Model holds per-diver buoyancy state.
+type Model struct {
+	WingGasL   float64 // surface-equivalent liters of gas in the wing (0 to WingCapL)
+	VelocityMS float64 // current vertical velocity (m/s, positive = descending)
+}
+
+// NewModel returns a buoyancy model at surface with empty wing.
+func NewModel() *Model {
+	return &Model{}
+}
+
+// Step runs one physics tick. wingInput is -1 (deflate), 0 (hold), or +1 (inflate).
+// Returns the new depth and surface-equivalent liters of gas consumed by inflation.
+func (m *Model) Step(wingInput, depth, dt float64) (newDepth float64, gasConsumedL float64) {
+	ambientP := 1.0 + depth/10.0
+
+	// 1. Adjust wing gas from player input
+	var added float64
+	if wingInput > 0 {
+		added = wingInput * InflateRateLPS * dt
+		if m.WingGasL+added > WingCapL {
+			added = WingCapL - m.WingGasL
+		}
+		if added < 0 {
+			added = 0
+		}
+		m.WingGasL += added
+		gasConsumedL = added
+	} else if wingInput < 0 {
+		m.WingGasL += wingInput * DeflateRateLPS * dt // wingInput is negative
+		if m.WingGasL < 0 {
+			m.WingGasL = 0
+		}
+	}
+
+	// 2. Buoyancy forces
+	wingVol := m.WingGasL / ambientP
+	suitBuoy := SuitBuoyKg / math.Pow(ambientP, SuitCompExp)
+	wingBuoy := wingVol * WaterDensity
+	netDownKg := OverweightKg - wingBuoy - suitBuoy
+
+	// 3. Acceleration (positive = sinking)
+	accel := netDownKg * G / DiverMassKg
+
+	// 4. Drag (opposes velocity)
+	drag := DragK * m.VelocityMS * math.Abs(m.VelocityMS) / DiverMassKg
+	accel -= drag
+
+	// 5. Integrate
+	m.VelocityMS += accel * dt
+	if m.VelocityMS > MaxDescentMS {
+		m.VelocityMS = MaxDescentMS
+	}
+	if m.VelocityMS < -MaxAscentMS {
+		m.VelocityMS = -MaxAscentMS
+	}
+
+	newDepth = depth + m.VelocityMS*dt
+	if newDepth < 0 {
+		newDepth = 0
+		m.VelocityMS = 0
+	}
+
+	return newDepth, gasConsumedL
+}
+
+// NetBuoyancyKg returns the net buoyancy at the given depth.
+// Positive = floating up, negative = sinking.
+func (m *Model) NetBuoyancyKg(depth float64) float64 {
+	ambientP := 1.0 + depth/10.0
+	wingVol := m.WingGasL / ambientP
+	suitBuoy := SuitBuoyKg / math.Pow(ambientP, SuitCompExp)
+	wingBuoy := wingVol * WaterDensity
+	// netDownKg is positive when sinking; negate for "buoyancy" (positive = floating)
+	return wingBuoy + suitBuoy - OverweightKg
+}
+
+// VelocityMMin returns the current velocity in m/min (positive = descending).
+func (m *Model) VelocityMMin() float64 {
+	return m.VelocityMS * 60.0
+}
