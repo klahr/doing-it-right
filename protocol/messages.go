@@ -37,6 +37,10 @@ type SetRateMsg struct {
 	Rate float64 `json:"rate"` // wing input: +1=inflate, -1=deflate, 0=hold
 }
 
+type SetSwimMsg struct {
+	Input float64 `json:"input"` // swim input: -1=backward, 0=stop, +1=forward
+}
+
 type CommandMsg struct {
 	Action Action `json:"action"`
 }
@@ -118,6 +122,7 @@ type TickMsg struct {
 	Divers    []DiverStateView `json:"divers"`
 	Events    []TickDiverEvents `json:"events,omitempty"`
 	Narration string           `json:"narration,omitempty"`
+	Treasures []TreasureState  `json:"treasures,omitempty"`
 }
 
 type DiveCompleteMsg struct {
@@ -172,6 +177,7 @@ const (
 	TypeSetReady      = "set_ready"
 	TypeUpdatePlan    = "update_plan"
 	TypeSetRate = "set_rate"
+	TypeSetSwim = "set_swim"
 	TypeCommand = "command"
 	TypeStartGame     = "start_game"
 	TypeLockPlan      = "lock_plan"

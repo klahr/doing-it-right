@@ -1,6 +1,8 @@
 package resolve
 
 import (
+	"math"
+
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 	"git.sr.ht/~klahr/doing-it-right/server/sim/gas"
 )
@@ -55,6 +57,9 @@ func ApplyPhysiology(action protocol.Action, d *DiverData, ctx *TurnContext) []p
 	// Fatigue
 	d.Physio.UpdateFatigue(ctx.TurnMin)
 
+	// Silt: when diver is near the floor inside a cave, movement kicks up sediment
+	updateSilt(d, ctx)
+
 	// Stress decay
 	d.Physio.DecayStress()
 
@@ -62,6 +67,33 @@ func ApplyPhysiology(action protocol.Action, d *DiverData, ctx *TurnContext) []p
 	updateStatus(d)
 
 	return events
+}
+
+func updateSilt(d *DiverData, ctx *TurnContext) {
+	dt := ctx.TurnMin * 60.0 // seconds
+
+	if ctx.Cave != nil {
+		_, floor, inside := ctx.Cave.BoundsAt(d.PosM)
+		if inside {
+			distToFloor := floor - d.DepthM
+			if distToFloor < 1.0 && distToFloor >= 0 && d.Swim != nil {
+				// Silt increases proportional to swim velocity when near floor
+				swimSpeed := math.Abs(d.Swim.VelocityMS)
+				proximity := 1.0 - distToFloor // 0 at 1m away, 1 at floor
+				siltAdd := swimSpeed * proximity * 0.5 * dt
+				d.SiltLevel += siltAdd
+			}
+		}
+	}
+
+	// Decay
+	d.SiltLevel -= 0.02 * dt
+	if d.SiltLevel < 0 {
+		d.SiltLevel = 0
+	}
+	if d.SiltLevel > 1 {
+		d.SiltLevel = 1
+	}
 }
 
 func updateStatus(d *DiverData) {

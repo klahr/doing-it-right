@@ -39,7 +39,7 @@ func (h *Handler) initDive(ctx context.Context, sess *session.Session) {
 
 // runTicker ticks the simulation every second and broadcasts state.
 func (h *Handler) runTicker(ctx context.Context, sess *session.Session, state *diveState) {
-	ticker := time.NewTicker(100 * time.Millisecond)
+	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 
 	for {
@@ -74,6 +74,9 @@ func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, playe
 	switch env.Type {
 	case protocol.TypeSetRate:
 		return h.handleSetRate(ctx, sess, player, env)
+
+	case protocol.TypeSetSwim:
+		return h.handleSetSwim(ctx, sess, player, env)
 
 	case protocol.TypeCommand:
 		return h.handleCommand(ctx, sess, player, env)
@@ -114,6 +117,24 @@ func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, play
 	}
 
 	state.engine.SetWingInput(player.ID, msg.Rate)
+	return nil
+}
+
+func (h *Handler) handleSetSwim(ctx context.Context, sess *session.Session, player *session.Player, env protocol.Envelope) error {
+	msg, err := transport.ParsePayload[protocol.SetSwimMsg](env)
+	if err != nil {
+		return sendError(ctx, player, "invalid_payload", err.Error())
+	}
+
+	h.mu.RLock()
+	state := h.dives[sess.Code]
+	h.mu.RUnlock()
+
+	if state == nil {
+		return sendError(ctx, player, "no_dive", "dive not initialized")
+	}
+
+	state.engine.SetSwimInput(player.ID, msg.Input)
 	return nil
 }
 

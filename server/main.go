@@ -29,7 +29,7 @@ func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	flag.Parse()
 
-	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	sessions := session.NewManager(log)
 	gameHandler := game.NewHandler(sessions, log)
@@ -143,7 +143,13 @@ func handleCreate(ctx context.Context, conn *transport.Conn, env protocol.Envelo
 		return nil, nil, err
 	}
 
-	sess.Scenario = defaultScenario()
+	// Use requested scenario or default
+	scenarios := Scenarios()
+	if s, ok := scenarios[msg.ScenarioID]; ok {
+		sess.Scenario = s
+	} else {
+		sess.Scenario = defaultScenario()
+	}
 
 	token, err := session.GenerateReconnectToken()
 	if err != nil {

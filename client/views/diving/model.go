@@ -17,6 +17,11 @@ type SetRateMsg struct {
 	Rate float64
 }
 
+// SetSwimMsg is emitted when the player changes their swim input.
+type SetSwimMsg struct {
+	Input float64
+}
+
 // CommandMsg is emitted when the player issues a discrete command.
 type CommandMsg struct {
 	Action protocol.Action
@@ -25,12 +30,15 @@ type CommandMsg struct {
 // Model is the diving phase view — the real-time dive computer.
 type Model struct {
 	// Current state from server ticks
-	tick     int
-	divers   []protocol.DiverStateView
-	playerID string
+	tick      int
+	divers    []protocol.DiverStateView
+	treasures []protocol.TreasureState
+	playerID  string
 	wingInput float64 // current wing input: -1=deflate, 0=hold, +1=inflate
+	swimInput float64 // current swim input: -1=back, 0=stop, +1=forward
 
-	// Dive plan (set before diving starts)
+	// Scenario data
+	cave *protocol.CaveMap
 	plan *protocol.DivePlan
 
 	// Layout
@@ -52,10 +60,16 @@ func (m *Model) SetPlan(plan protocol.DivePlan) {
 	m.plan = &plan
 }
 
+// SetCave sets the cave map for cave rendering.
+func (m *Model) SetCave(cave *protocol.CaveMap) {
+	m.cave = cave
+}
+
 // HandleTick processes a tick message from the server.
 func (m *Model) HandleTick(msg protocol.TickMsg) {
 	m.tick = msg.Tick
 	m.divers = msg.Divers
+	m.treasures = msg.Treasures
 }
 
 // yourState returns the local player's diver state, or nil.
@@ -99,30 +113,61 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 	case "ctrl+c":
 		return m, tea.Quit
 
-	case "k":
-		// Slow inflate
-		m.wingInput = 0.5
+	case "k", "K", "up":
+		// Cycle inflate: off → normal → fast → off
+		switch {
+		case m.wingInput == 0.5:
+			m.wingInput = 1.0
+		case m.wingInput == 1.0:
+			m.wingInput = 0
+		default:
+			m.wingInput = 0.5
+		}
 		return m, func() tea.Msg { return SetRateMsg{Rate: m.wingInput} }
 
-	case "K", "up":
-		// Fast inflate
-		m.wingInput = 1.0
+	case "j", "J", "down":
+		// Cycle deflate: off → normal → fast → off
+		switch {
+		case m.wingInput == -0.5:
+			m.wingInput = -1.0
+		case m.wingInput == -1.0:
+			m.wingInput = 0
+		default:
+			m.wingInput = -0.5
+		}
 		return m, func() tea.Msg { return SetRateMsg{Rate: m.wingInput} }
 
-	case "j":
-		// Slow deflate
-		m.wingInput = -0.5
-		return m, func() tea.Msg { return SetRateMsg{Rate: m.wingInput} }
-
-	case "J", "down":
-		// Fast deflate
-		m.wingInput = -1.0
-		return m, func() tea.Msg { return SetRateMsg{Rate: m.wingInput} }
-
-	case "0", "h":
-		// Hold — stop adjusting wing (physics continues)
+	case "left":
+		// Stop wing
 		m.wingInput = 0
 		return m, func() tea.Msg { return SetRateMsg{Rate: 0} }
+
+	case "l", "right":
+		// Toggle swim forward
+		if m.swimInput > 0 {
+			m.swimInput = 0
+		} else {
+			m.swimInput = 1.0
+		}
+		return m, func() tea.Msg { return SetSwimMsg{Input: m.swimInput} }
+
+	case "h":
+		// Toggle swim backward
+		if m.swimInput < 0 {
+			m.swimInput = 0
+		} else {
+			m.swimInput = -1.0
+		}
+		return m, func() tea.Msg { return SetSwimMsg{Input: m.swimInput} }
+
+	case "0", " ":
+		// Stop wing + stop swim
+		m.wingInput = 0
+		m.swimInput = 0
+		return m, func() tea.Msg {
+			// Emit both messages — the app will handle routing
+			return StopAllMsg{}
+		}
 
 	case "g":
 		// Gas switch — cycle to next cylinder
@@ -147,6 +192,18 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 			return CommandMsg{Action: protocol.Action{Type: protocol.ActionSignalBuddy}}
 		}
 
+	case "e":
+		// Grab nearest treasure
+		return m, func() tea.Msg {
+			return CommandMsg{Action: protocol.Action{Type: protocol.ActionAttach}}
+		}
+
+	case "E":
+		// Drop all carried treasure
+		return m, func() tea.Msg {
+			return CommandMsg{Action: protocol.Action{Type: protocol.ActionDetach}}
+		}
+
 	case "!":
 		// Abort
 		return m, func() tea.Msg {
@@ -156,6 +213,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 
 	return m, nil
 }
+
+// StopAllMsg tells the app to send both SetRate(0) and SetSwim(0).
+type StopAllMsg struct{}
 
 // SetSize updates terminal dimensions.
 func (m *Model) SetSize(w, h int) {
@@ -168,11 +228,42 @@ func (m Model) View() string {
 		return "Terminal too small (need 60x15+)"
 	}
 
-	halfW := m.width / 2
-	panelH := m.height/2 - 1
-
 	yours := m.yourState()
 	team := m.teamStates()
+
+	// If cave is present, use the cave layout
+	if m.cave != nil {
+		return m.viewCaveLayout(yours, team)
+	}
+
+	// No cave: keep the existing 2x2 layout
+	return m.viewOpenWaterLayout(yours, team)
+}
+
+func (m Model) viewCaveLayout(yours *protocol.DiverStateView, team []protocol.DiverStateView) string {
+	// Cave layout: cave view on top (~55%), instruments + team below (~45%)
+	caveH := m.height * 55 / 100
+	if caveH < 5 {
+		caveH = 5
+	}
+	bottomH := m.height - caveH - 1
+
+	// Cave view (full width)
+	caveView := renderCave(m.cave, yours, team, m.treasures, m.width, caveH)
+
+	// Bottom: instruments on the left, team/wing on the right
+	halfW := m.width / 2
+	botLeft := m.viewInstruments(yours, halfW-1, bottomH)
+	botRight := m.viewCaveControls(yours, team, m.width-halfW, bottomH)
+
+	botRow := lipgloss.JoinHorizontal(lipgloss.Top, botLeft, " ", botRight)
+
+	return caveView + "\n" + botRow
+}
+
+func (m Model) viewOpenWaterLayout(yours *protocol.DiverStateView, team []protocol.DiverStateView) string {
+	halfW := m.width / 2
+	panelH := m.height/2 - 1
 
 	topLeft := m.viewYourState(yours, halfW-1, panelH)
 	topRight := m.viewTeamState(team, m.width-halfW, panelH)
@@ -183,6 +274,186 @@ func (m Model) View() string {
 	botRow := lipgloss.JoinHorizontal(lipgloss.Top, botLeft, " ", botRight)
 
 	return topRow + "\n" + botRow
+}
+
+// viewInstruments shows compact instruments panel for cave layout.
+func (m Model) viewInstruments(s *protocol.DiverStateView, w, h int) string {
+	var sb strings.Builder
+
+	sb.WriteString(components.TitleStyle.Render("INSTRUMENTS") + "\n")
+
+	if s == nil {
+		sb.WriteString(components.SubtleStyle.Render("  Waiting..."))
+		return lipgloss.NewStyle().Width(w).Height(h).Render(sb.String())
+	}
+
+	// Depth + position
+	depthStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("75"))
+	sb.WriteString(fmt.Sprintf("  Depth: %s  Pos: %.0fm\n",
+		depthStyle.Render(fmt.Sprintf("%.1fm", s.DepthM)), s.PosM))
+
+	// Velocity
+	velStr := "neutral"
+	vel := s.RateMMin
+	if vel > 0.5 {
+		velStr = fmt.Sprintf("v%.0f m/min", vel)
+	} else if vel < -0.5 {
+		velStr = fmt.Sprintf("^%.0f m/min", math.Abs(vel))
+	}
+	swimStr := ""
+	if s.SwimMMin > 1 {
+		swimStr = fmt.Sprintf("  Swim: →%.0f m/min", s.SwimMMin)
+	} else if s.SwimMMin < -1 {
+		swimStr = fmt.Sprintf("  Swim: ←%.0f m/min", math.Abs(s.SwimMMin))
+	}
+	sb.WriteString(fmt.Sprintf("  Vert: %s%s\n", velStr, swimStr))
+
+	// Gas
+	if s.ActiveGas < len(s.Cylinders) {
+		cyl := s.Cylinders[s.ActiveGas]
+		pct := 0.0
+		if cyl.StartPressure > 0 {
+			pct = cyl.Pressure / cyl.StartPressure * 100
+		}
+		gasColor := lipgloss.Color("82")
+		if pct < 25 {
+			gasColor = lipgloss.Color("196")
+		} else if pct < 50 {
+			gasColor = lipgloss.Color("214")
+		}
+		barW := w - 25
+		if barW < 5 {
+			barW = 5
+		}
+		filled := int(float64(barW) * pct / 100)
+		if filled > barW {
+			filled = barW
+		}
+		bar := lipgloss.NewStyle().Foreground(gasColor).Render(strings.Repeat("█", filled))
+		empty := strings.Repeat("░", barW-filled)
+		sb.WriteString(fmt.Sprintf("  %s %.0f bar %s%s\n", cyl.GasMix.Label, cyl.Pressure, bar, empty))
+	}
+
+	// PPO2 + deco
+	ppo2Label := "OK"
+	if s.PPO2 > 1.6 {
+		ppo2Label = "DANGER"
+	} else if s.PPO2 > 1.4 {
+		ppo2Label = "HIGH"
+	}
+	sb.WriteString(fmt.Sprintf("  PPO2: %.2f %s", s.PPO2, ppo2Label))
+	if s.CeilingM > 0 {
+		sb.WriteString(fmt.Sprintf("  Ceil:%.0fm TTS:%.0fm", s.CeilingM, s.TTSMin))
+	} else {
+		sb.WriteString(fmt.Sprintf("  NDL:%.0fm", s.NDLMin))
+	}
+	sb.WriteString("\n")
+
+	// Carrying
+	if len(s.Carrying) > 0 {
+		sb.WriteString(fmt.Sprintf("  Carrying: %d item(s)\n", len(s.Carrying)))
+	}
+
+	// Bumps
+	if s.HeadBumps > 0 {
+		bumpStyle := components.WarningStyle
+		if s.HeadBumps >= 3 {
+			bumpStyle = components.ErrorStyle
+		}
+		sb.WriteString(fmt.Sprintf("  %s\n", bumpStyle.Render(fmt.Sprintf("Bumps: %d", s.HeadBumps))))
+	}
+
+	// Silt/visibility
+	if s.SiltLevel > 0.1 {
+		sb.WriteString(fmt.Sprintf("  Silt: %.0f%%  Vis: %.0fm\n", s.SiltLevel*100, s.VisibilityM))
+	}
+
+	// Status
+	statusStr := string(s.Status)
+	switch s.Status {
+	case protocol.StatusOK:
+		statusStr = components.SuccessStyle.Render(statusStr)
+	case protocol.StatusStressed:
+		statusStr = components.WarningStyle.Render(statusStr)
+	case protocol.StatusImpaired, protocol.StatusCritical:
+		statusStr = components.ErrorStyle.Render(statusStr)
+	case protocol.StatusSurfaced:
+		statusStr = components.ActiveStyle.Render(statusStr)
+	}
+	sb.WriteString("  " + statusStr)
+
+	return lipgloss.NewStyle().Width(w).Height(h).Render(sb.String())
+}
+
+// viewCaveControls shows wing/swim controls and team for cave layout.
+func (m Model) viewCaveControls(yours *protocol.DiverStateView, team []protocol.DiverStateView, w, h int) string {
+	var sb strings.Builder
+
+	sb.WriteString(components.TitleStyle.Render("CONTROLS") + "\n")
+
+	// Wing state
+	stateStr := "  HOLD"
+	if m.wingInput > 0.75 {
+		stateStr = "  INFLATE ▲▲"
+	} else if m.wingInput > 0 {
+		stateStr = "  INFLATE ▲"
+	} else if m.wingInput < -0.75 {
+		stateStr = "  DEFLATE ▼▼"
+	} else if m.wingInput < 0 {
+		stateStr = "  DEFLATE ▼"
+	}
+
+	swimStr := ""
+	if m.swimInput > 0 {
+		swimStr = " + FORWARD →"
+	} else if m.swimInput < 0 {
+		swimStr = " + BACK ←"
+	}
+	sb.WriteString(components.SubtleStyle.Render(stateStr+swimStr) + "\n")
+
+	// Wing gas
+	if yours != nil {
+		wingPct := 0.0
+		if yours.WingCapL > 0 {
+			wingPct = yours.WingGasL / yours.WingCapL * 100
+		}
+		gaugeW := w - 20
+		if gaugeW < 5 {
+			gaugeW = 5
+		}
+		filled := int(float64(gaugeW) * wingPct / 100)
+		if filled > gaugeW {
+			filled = gaugeW
+		}
+		bar := lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Render(strings.Repeat("█", filled))
+		empty := strings.Repeat("░", gaugeW-filled)
+		sb.WriteString(fmt.Sprintf("  Wing: %s%s %.0f%%\n", bar, empty, wingPct))
+
+		// Buoyancy
+		sb.WriteString(fmt.Sprintf("  Buoyancy: %.1f kg\n", yours.BuoyancyKg))
+	}
+
+	// Team
+	if len(team) > 0 {
+		sb.WriteString(components.TitleStyle.Render("TEAM") + "\n")
+		for _, t := range team {
+			name := t.DisplayName
+			if len(name) > 12 {
+				name = name[:12]
+			}
+			sb.WriteString(fmt.Sprintf("  %s %.1fm pos:%.0fm %s\n",
+				name, t.DepthM, t.PosM, string(t.Status)))
+		}
+	}
+
+	// Legend
+	sb.WriteString("\n" + components.SubtleStyle.Render("  ◆→←↑↓ you  B buddy  $ treasure"))
+	sb.WriteString("\n" + components.SubtleStyle.Render("  ▒▓█ rock  ▼▲ formations  · rubble"))
+
+	// Controls help
+	sb.WriteString("\n" + components.SubtleStyle.Render("  k:↑ j:↓ l:→ h:← spc:stop e:grab E:drop"))
+
+	return lipgloss.NewStyle().Width(w).Height(h).Render(sb.String())
 }
 
 func (m Model) viewYourState(s *protocol.DiverStateView, w, h int) string {
@@ -203,6 +474,17 @@ func (m Model) viewYourState(s *protocol.DiverStateView, w, h int) string {
 	depthStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("75"))
 	sb.WriteString(fmt.Sprintf("  Depth: %s", depthStyle.Render(fmt.Sprintf("%.1f m", s.DepthM))))
 	sb.WriteString(fmt.Sprintf("  (max %.1f)\n", s.MaxDepthM))
+
+	// Position (if swimming)
+	if s.PosM > 0 || s.SwimMMin != 0 {
+		sb.WriteString(fmt.Sprintf("  Pos: %.0fm", s.PosM))
+		if s.SwimMMin > 1 {
+			sb.WriteString(fmt.Sprintf("  →%.0f m/min", s.SwimMMin))
+		} else if s.SwimMMin < -1 {
+			sb.WriteString(fmt.Sprintf("  ←%.0f m/min", math.Abs(s.SwimMMin)))
+		}
+		sb.WriteString("\n")
+	}
 
 	// Velocity from server state
 	velStr := "neutral"
@@ -325,6 +607,20 @@ func (m Model) viewYourState(s *protocol.DiverStateView, w, h int) string {
 		sb.WriteString(fmt.Sprintf("  NDL: %.0f min  TTS: %.0f min\n", s.NDLMin, s.TTSMin))
 	}
 
+	// Carrying
+	if len(s.Carrying) > 0 {
+		sb.WriteString(fmt.Sprintf("  Carrying: %d item(s)\n", len(s.Carrying)))
+	}
+
+	// Head bumps
+	if s.HeadBumps > 0 {
+		bumpStyle := components.WarningStyle
+		if s.HeadBumps >= 3 {
+			bumpStyle = components.ErrorStyle
+		}
+		sb.WriteString(fmt.Sprintf("  %s\n", bumpStyle.Render(fmt.Sprintf("Bumps: %d", s.HeadBumps))))
+	}
+
 	// Status
 	statusStr := string(s.Status)
 	switch s.Status {
@@ -358,6 +654,9 @@ func (m Model) viewTeamState(team []protocol.DiverStateView, w, h int) string {
 		}
 		sb.WriteString(fmt.Sprintf("  %s\n", components.ActiveStyle.Render(name)))
 		sb.WriteString(fmt.Sprintf("    Depth: %.1fm", t.DepthM))
+		if t.PosM > 0 {
+			sb.WriteString(fmt.Sprintf("  Pos: %.0fm", t.PosM))
+		}
 
 		if t.ActiveGas < len(t.Cylinders) {
 			cyl := t.Cylinders[t.ActiveGas]
@@ -404,6 +703,13 @@ func (m Model) viewRateControl(yours *protocol.DiverStateView, w, h int) string 
 	}
 	sb.WriteString(stateStyle.Render(stateStr) + "\n")
 
+	// Swim state
+	if m.swimInput > 0 {
+		sb.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("82")).Render("  SWIM →") + "\n")
+	} else if m.swimInput < 0 {
+		sb.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Render("  SWIM ←") + "\n")
+	}
+
 	// Actual velocity from server
 	if yours != nil {
 		vel := yours.RateMMin
@@ -444,7 +750,7 @@ func (m Model) viewRateControl(yours *protocol.DiverStateView, w, h int) string 
 	}
 
 	sb.WriteString("\n")
-	sb.WriteString(components.SubtleStyle.Render("  k/K: inflate  j/J: deflate  h: hold  g: gas  d: dsmb  !: abort"))
+	sb.WriteString(components.SubtleStyle.Render("  k:↑ j:↓ l:→ h:← spc:stop e:grab E:drop g:gas d:dsmb !:abort"))
 
 	return lipgloss.NewStyle().Width(w).Height(h).Render(sb.String())
 }

@@ -10,6 +10,8 @@ const (
 	ActionDeployDSMB  ActionType = "DEPLOY_DSMB"
 	ActionSignalBuddy ActionType = "SIGNAL_BUDDY"
 	ActionAbort       ActionType = "ABORT"
+	ActionAttach      ActionType = "ATTACH"       // pick up nearest treasure
+	ActionDetach      ActionType = "DETACH"       // drop carried treasure
 )
 
 // Action represents a player's chosen action.

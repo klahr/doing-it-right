@@ -62,6 +62,12 @@ type DiverStateView struct {
 	WingGasL     float64          `json:"wing_gas_l"`    // current wing gas (surface-equiv L)
 	WingCapL     float64          `json:"wing_cap_l"`    // wing capacity
 	BuoyancyKg   float64          `json:"buoyancy_kg"`   // net buoyancy (positive = floating)
+	PosM         float64          `json:"pos_m"`         // horizontal position (meters from cave entrance)
+	SwimMMin     float64          `json:"swim_mmin"`     // horizontal velocity (m/min)
+	HeadBumps    int              `json:"head_bumps"`    // collision counter
+	Carrying     []string         `json:"carrying,omitempty"` // treasure IDs being carried
+	SiltLevel    float64          `json:"silt_level"`    // 0–1
+	VisibilityM  float64          `json:"visibility_m"`  // effective visibility (after silt)
 	Status       DiverStatus      `json:"status"`
 	RunTimeMin   float64          `json:"run_time_min"`  // total elapsed dive time
 	MaxDepthM    float64          `json:"max_depth_m"`

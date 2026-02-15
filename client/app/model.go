@@ -84,9 +84,13 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 		var err error
 		switch req.Mode {
 		case connect.ModeCreate:
+			scenarioID := req.ScenarioID
+			if scenarioID == "" {
+				scenarioID = "default"
+			}
 			err = client.Send(ctx, protocol.TypeCreateSession, protocol.CreateSessionMsg{
 				DisplayName: req.DisplayName,
-				ScenarioID:  "default",
+				ScenarioID:  scenarioID,
 			})
 		case connect.ModeJoin:
 			err = client.Send(ctx, protocol.TypeJoinSession, protocol.JoinSessionMsg{

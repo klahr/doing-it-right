@@ -37,6 +37,20 @@ func BuildNarration(action protocol.Action, d *DiverData, events []protocol.Even
 		parts = append(parts, "signals buddy")
 	case protocol.ActionAbort:
 		parts = append(parts, "initiates emergency ascent!")
+	case protocol.ActionAttach:
+		parts = append(parts, "grabs treasure")
+	case protocol.ActionDetach:
+		parts = append(parts, "drops treasure")
+	}
+
+	// Swim narration
+	if d.Swim != nil {
+		swimVel := d.Swim.VelocityMMin()
+		if swimVel > 1 {
+			parts = append(parts, fmt.Sprintf("swimming forward at %.0f m/min (pos %.0fm)", swimVel, d.PosM))
+		} else if swimVel < -1 {
+			parts = append(parts, fmt.Sprintf("swimming back at %.0f m/min (pos %.0fm)", math.Abs(swimVel), d.PosM))
+		}
 	}
 
 	for _, ev := range events {

@@ -18,4 +18,7 @@ type Scenario struct {
 	TempProfile      []TemperatureProfile `json:"temp_profile"`
 	AvailableCylinders []CylinderState    `json:"available_cylinders"`
 	DefaultPlan      DivePlan             `json:"default_plan"`
+	Cave             *CaveMap             `json:"cave,omitempty"`
+	Treasures        []Treasure           `json:"treasures,omitempty"`
+	Multiplayer      bool                 `json:"multiplayer,omitempty"` // requires 2+ players
 }

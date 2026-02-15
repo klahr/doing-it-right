@@ -107,8 +107,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg := msg.(type) {
 		case diving.SetRateMsg:
 			return m, m.sendSetRate(msg.Rate)
+		case diving.SetSwimMsg:
+			return m, m.sendSetSwim(msg.Input)
 		case diving.CommandMsg:
 			return m, m.sendCommand(msg.Action)
+		case diving.StopAllMsg:
+			return m, tea.Batch(m.sendSetRate(0), m.sendSetSwim(0))
 		}
 		return m, cmd
 
@@ -172,6 +176,9 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 			plan := m.planning.Plan
 			plan.BuildSegments()
 			m.diving.SetPlan(plan)
+			if msg.Scenario != nil && msg.Scenario.Cave != nil {
+				m.diving.SetCave(msg.Scenario.Cave)
+			}
 			m.view = ViewDiving
 		case protocol.PhaseDebrief:
 			m.view = ViewDebrief
@@ -219,6 +226,9 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 			plan := m.planning.Plan
 			plan.BuildSegments()
 			m.diving.SetPlan(plan)
+			if msg.Scenario != nil && msg.Scenario.Cave != nil {
+				m.diving.SetCave(msg.Scenario.Cave)
+			}
 			m.view = ViewDiving
 		case protocol.PhaseDebrief:
 			m.view = ViewDebrief
@@ -319,6 +329,18 @@ func (m Model) sendSetRate(rate float64) tea.Cmd {
 	return func() tea.Msg {
 		m.client.Send(context.Background(), protocol.TypeSetRate, protocol.SetRateMsg{
 			Rate: rate,
+		})
+		return nil
+	}
+}
+
+func (m Model) sendSetSwim(input float64) tea.Cmd {
+	if m.client == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		m.client.Send(context.Background(), protocol.TypeSetSwim, protocol.SetSwimMsg{
+			Input: input,
 		})
 		return nil
 	}

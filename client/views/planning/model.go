@@ -75,6 +75,10 @@ func (m *Model) Init(playerID string, isHost bool, scenario *protocol.Scenario, 
 	m.PlayerID = playerID
 	m.IsHost = isHost
 	m.Scenario = scenario
+	// Reset ready state — server resets it when entering planning phase
+	for i := range players {
+		players[i].IsReady = false
+	}
 	m.Players = players
 
 	if scenario != nil {
@@ -500,6 +504,24 @@ func (m Model) viewPlan(width int) string {
 		if len(m.Scenario.TempProfile) > 0 {
 			sb.WriteString(components.SubtleStyle.Render(fmt.Sprintf(
 				"  Temp: %.0f°C", m.Scenario.TempProfile[0].TemperatureC,
+			)) + "\n")
+		}
+		if m.Scenario.Description != "" {
+			sb.WriteString(components.SubtleStyle.Render("  "+m.Scenario.Description) + "\n")
+		}
+		if m.Scenario.Cave != nil {
+			sb.WriteString(components.SubtleStyle.Render(fmt.Sprintf(
+				"  Cave: %.0fm long", m.Scenario.Cave.Length(),
+			)) + "\n")
+		}
+		if len(m.Scenario.Treasures) > 0 {
+			totalValue := 0
+			for _, t := range m.Scenario.Treasures {
+				totalValue += t.Value
+			}
+			sb.WriteString(components.SubtleStyle.Render(fmt.Sprintf(
+				"  Treasures: %d items (total value: %d)",
+				len(m.Scenario.Treasures), totalValue,
 			)) + "\n")
 		}
 		sb.WriteString("\n")

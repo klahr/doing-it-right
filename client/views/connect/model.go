@@ -20,25 +20,44 @@ const (
 	ModeJoin
 )
 
+// ScenarioOption describes a selectable scenario.
+type ScenarioOption struct {
+	ID   string
+	Name string
+}
+
+// AvailableScenarios lists the scenarios the user can pick from.
+var AvailableScenarios = []ScenarioOption{
+	{"sunken_gallery", "Sunken Gallery"},
+	{"mineshaft", "The Mineshaft"},
+	{"abyss", "The Abyss"},
+	{"twin_tunnels", "Twin Tunnels"},
+	{"labyrinth", "The Labyrinth"},
+	{"dragons_throat", "Dragon's Throat"},
+	{"default", "Coral Wall (open water)"},
+}
+
 // ConnectRequest is sent as a tea.Msg when the user confirms.
 type ConnectRequest struct {
 	ServerAddr  string
 	DisplayName string
 	Mode        Mode
 	SessionCode string // only for ModeJoin
+	ScenarioID  string // only for ModeCreate
 }
 
 // Model is the connect screen model.
 type Model struct {
-	serverInput  textinput.Model
-	nameInput    textinput.Model
-	codeInput    textinput.Model
-	mode         Mode
-	focusIndex   int
-	err          string
-	connecting   bool
-	width        int
-	height       int
+	serverInput   textinput.Model
+	nameInput     textinput.Model
+	codeInput     textinput.Model
+	mode          Mode
+	focusIndex    int
+	scenarioIndex int // index into AvailableScenarios
+	err           string
+	connecting    bool
+	width         int
+	height        int
 }
 
 // New creates a new connect view model.
@@ -101,6 +120,22 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if m.mode != ModeMenu {
 				return m.cycleFocus(msg.String() == "shift+tab"), nil
 			}
+		case "left", "h":
+			if m.mode == ModeCreate && m.focusIndex == 2 {
+				m.scenarioIndex--
+				if m.scenarioIndex < 0 {
+					m.scenarioIndex = len(AvailableScenarios) - 1
+				}
+				return m, nil
+			}
+		case "right", "l":
+			if m.mode == ModeCreate && m.focusIndex == 2 {
+				m.scenarioIndex++
+				if m.scenarioIndex >= len(AvailableScenarios) {
+					m.scenarioIndex = 0
+				}
+				return m, nil
+			}
 		case "enter":
 			return m.handleEnter()
 		}
@@ -135,6 +170,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.serverInput, cmd = m.serverInput.Update(msg)
 		case 1:
 			m.nameInput, cmd = m.nameInput.Update(msg)
+		// case 2: scenario — handled by left/right keys, no text input
 		}
 	case ModeJoin:
 		switch m.focusIndex {
@@ -150,7 +186,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m *Model) cycleFocus(reverse bool) Model {
-	maxIdx := 1 // create: server, name
+	maxIdx := 2 // create: server, name, scenario
 	if m.mode == ModeJoin {
 		maxIdx = 2 // join: server, name, code
 	}
@@ -182,6 +218,7 @@ func (m *Model) updateFocus() {
 			m.serverInput.Focus()
 		case 1:
 			m.nameInput.Focus()
+		// case 2: scenario selector (no text input to focus)
 		}
 	case ModeJoin:
 		switch m.focusIndex {
@@ -214,6 +251,7 @@ func (m Model) handleEnter() (Model, tea.Cmd) {
 		ServerAddr:  addr,
 		DisplayName: name,
 		Mode:        m.mode,
+		ScenarioID:  AvailableScenarios[m.scenarioIndex].ID,
 	}
 
 	if m.mode == ModeJoin {
@@ -245,13 +283,19 @@ func (m Model) View() string {
 			components.SubtleStyle.Render("  Press 1 or 2 to choose, ctrl+c to quit"),
 		)
 	case ModeCreate:
+		scenarioLabel := AvailableScenarios[m.scenarioIndex].Name
+		scenarioLine := fmt.Sprintf("< %s >", scenarioLabel)
+		if m.focusIndex == 2 {
+			scenarioLine = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("205")).Render(scenarioLine)
+		}
 		content = fmt.Sprintf(
-			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
+			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
 			title, subtitle,
 			lipgloss.NewStyle().Bold(true).Render("Create New Session"),
 			"Server:", m.serverInput.View(),
 			"Name:", m.nameInput.View(),
-			components.SubtleStyle.Render("enter: connect  tab: next field  esc: back"),
+			"Scenario:", scenarioLine,
+			components.SubtleStyle.Render("enter: connect  tab: next field  left/right: scenario  esc: back"),
 		)
 	case ModeJoin:
 		content = fmt.Sprintf(
