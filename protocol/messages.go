@@ -11,9 +11,10 @@ type Envelope struct {
 // --- Client → Server messages ---
 
 type CreateSessionMsg struct {
-	DisplayName string `json:"display_name"`
-	ScenarioID  string `json:"scenario_id"`
-	TimeScale   int    `json:"time_scale,omitempty"` // simulation speed multiplier (0 or 1 = normal)
+	DisplayName string    `json:"display_name"`
+	ScenarioID  string    `json:"scenario_id"`
+	Scenario    *Scenario `json:"scenario,omitempty"`
+	TimeScale   int       `json:"time_scale,omitempty"` // simulation speed multiplier (0 or 1 = normal)
 }
 
 type JoinSessionMsg struct {

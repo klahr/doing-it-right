@@ -8,6 +8,7 @@ import (
 )
 
 // ApplyGasOps handles gas switches and consumption for a turn.
+// Caller must skip dead/surfaced divers before calling.
 func ApplyGasOps(action protocol.Action, d *DiverData, turnMin float64) []protocol.Event {
 	var events []protocol.Event
 

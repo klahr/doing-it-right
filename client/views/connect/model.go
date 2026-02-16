@@ -10,6 +10,7 @@ import (
 
 	"git.sr.ht/~klahr/doing-it-right/client/components"
 	"git.sr.ht/~klahr/doing-it-right/client/save"
+	"git.sr.ht/~klahr/doing-it-right/protocol"
 )
 
 // Mode tracks which screen the connect view is showing.
@@ -18,6 +19,7 @@ type Mode int
 const (
 	ModeIntro Mode = iota
 	ModeSelect
+	ModeFreeDive
 )
 
 // MissionOption describes a selectable mission in the list.
@@ -32,14 +34,13 @@ type MissionOption struct {
 
 // ConnectRequest is sent as a tea.Msg when the user confirms mission selection.
 type ConnectRequest struct {
-	ServerAddr  string
 	DisplayName string
 	ScenarioID  string
+	Scenario    *protocol.Scenario
 }
 
 // Model is the connect screen model.
 type Model struct {
-	serverInput   textinput.Model
 	nameInput     textinput.Model
 	mode          Mode
 	focusIndex    int
@@ -49,25 +50,33 @@ type Model struct {
 	connecting    bool
 	width         int
 	height        int
+
+	// Free dive config
+	fdDepth   float64 // 10–200, step 5
+	fdBottom  int     // index into bottomTypes
+	fdVis     float64 // 1–30, step 1
+	fdCurrent float64 // 0–2.0, step 0.1
+	fdTemp    float64 // 5–30, step 1
+	fdFocus   int     // which field is focused (0-4)
 }
+
+var bottomTypes = []string{"reef", "wall"}
 
 // New creates a new connect view model.
 func New() Model {
-	si := textinput.New()
-	si.Placeholder = "ws://localhost:8080/ws"
-	si.CharLimit = 256
-	si.Width = 40
-
 	ni := textinput.New()
 	ni.Placeholder = "Your Name"
 	ni.CharLimit = 32
 	ni.Width = 40
 
 	return Model{
-		serverInput: si,
-		nameInput:   ni,
-		mode:        ModeIntro,
-		focusIndex:  0,
+		nameInput:  ni,
+		mode:       ModeIntro,
+		focusIndex: 0,
+		fdDepth:    30,
+		fdVis:      15,
+		fdCurrent:  0,
+		fdTemp:     22,
 	}
 }
 
@@ -83,13 +92,10 @@ func (m *Model) SetMissions(missions []MissionOption) {
 	}
 }
 
-// SetSaveData pre-fills name and server from save data.
+// SetSaveData pre-fills name from save data.
 func (m *Model) SetSaveData(s save.SaveData) {
 	if s.PlayerName != "" {
 		m.nameInput.SetValue(s.PlayerName)
-	}
-	if s.ServerAddr != "" {
-		m.serverInput.SetValue(s.ServerAddr)
 	}
 }
 
@@ -117,6 +123,10 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		case "ctrl+c":
 			return m, tea.Quit
 		case "esc":
+			if m.mode == ModeFreeDive {
+				m.mode = ModeSelect
+				return m, nil
+			}
 			if m.mode == ModeSelect {
 				m.mode = ModeIntro
 				m.focusIndex = 0
@@ -127,24 +137,46 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				return m.cycleFocus(msg.String() == "shift+tab"), nil
 			}
 		case "up", "k":
-			if m.mode == ModeSelect && m.focusIndex == 2 {
+			if m.mode == ModeFreeDive {
+				if m.fdFocus > 0 {
+					m.fdFocus--
+				}
+				return m, nil
+			}
+			if m.mode == ModeSelect && m.focusIndex == 1 {
 				if m.missionCursor > 0 {
 					m.missionCursor--
 				}
 				return m, nil
 			}
 		case "down", "j":
-			if m.mode == ModeSelect && m.focusIndex == 2 {
+			if m.mode == ModeFreeDive {
+				if m.fdFocus < 4 {
+					m.fdFocus++
+				}
+				return m, nil
+			}
+			if m.mode == ModeSelect && m.focusIndex == 1 {
 				if m.missionCursor < len(m.missions)-1 {
 					m.missionCursor++
 				}
+				return m, nil
+			}
+		case "left", "h":
+			if m.mode == ModeFreeDive {
+				m.fdAdjust(-1)
+				return m, nil
+			}
+		case "right", "l":
+			if m.mode == ModeFreeDive {
+				m.fdAdjust(+1)
 				return m, nil
 			}
 		case "enter":
 			return m.handleEnter()
 		}
 
-		if m.mode == ModeIntro {
+		if m.mode == ModeIntro || m.mode == ModeFreeDive {
 			return m, nil
 		}
 	}
@@ -154,17 +186,14 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	var cmd tea.Cmd
-	switch m.focusIndex {
-	case 0:
-		m.serverInput, cmd = m.serverInput.Update(msg)
-	case 1:
+	if m.focusIndex == 0 {
 		m.nameInput, cmd = m.nameInput.Update(msg)
 	}
 	return m, cmd
 }
 
 func (m *Model) cycleFocus(reverse bool) Model {
-	maxIdx := 2
+	maxIdx := 1
 	if reverse {
 		m.focusIndex--
 		if m.focusIndex < 0 {
@@ -181,14 +210,89 @@ func (m *Model) cycleFocus(reverse bool) Model {
 }
 
 func (m *Model) updateFocus() {
-	m.serverInput.Blur()
 	m.nameInput.Blur()
-
-	switch m.focusIndex {
-	case 0:
-		m.serverInput.Focus()
-	case 1:
+	if m.focusIndex == 0 {
 		m.nameInput.Focus()
+	}
+}
+
+func (m *Model) fdAdjust(dir int) {
+	switch m.fdFocus {
+	case 0: // depth: 10–200, step 5
+		m.fdDepth += float64(dir) * 5
+		if m.fdDepth < 10 {
+			m.fdDepth = 10
+		}
+		if m.fdDepth > 200 {
+			m.fdDepth = 200
+		}
+	case 1: // bottom type
+		m.fdBottom += dir
+		if m.fdBottom < 0 {
+			m.fdBottom = len(bottomTypes) - 1
+		}
+		if m.fdBottom >= len(bottomTypes) {
+			m.fdBottom = 0
+		}
+	case 2: // visibility: 1–30, step 1
+		m.fdVis += float64(dir)
+		if m.fdVis < 1 {
+			m.fdVis = 1
+		}
+		if m.fdVis > 30 {
+			m.fdVis = 30
+		}
+	case 3: // current: 0–2.0, step 0.1
+		m.fdCurrent += float64(dir) * 0.1
+		if m.fdCurrent < 0 {
+			m.fdCurrent = 0
+		}
+		if m.fdCurrent > 2.0 {
+			m.fdCurrent = 2.0
+		}
+	case 4: // temp: 5–30, step 1
+		m.fdTemp += float64(dir)
+		if m.fdTemp < 5 {
+			m.fdTemp = 5
+		}
+		if m.fdTemp > 30 {
+			m.fdTemp = 30
+		}
+	}
+}
+
+func (m *Model) buildFreeDiveScenario() *protocol.Scenario {
+	// All gas presets as cylinders, first one active
+	cyls := make([]protocol.CylinderState, len(protocol.GasPresets))
+	for i, p := range protocol.GasPresets {
+		cyls[i] = protocol.MakeCylinder(p)
+		if i == 0 {
+			cyls[i].IsActive = true
+		}
+	}
+
+	bt := bottomTypes[m.fdBottom]
+	surfTemp := m.fdTemp
+	bottomTemp := surfTemp - m.fdDepth*0.1 // rough thermocline
+	if bottomTemp < 2 {
+		bottomTemp = 2
+	}
+
+	return &protocol.Scenario{
+		ID:           "free_dive",
+		Name:         "Free Dive",
+		Description:  "Custom free dive session.",
+		TargetDepthM: m.fdDepth,
+		MaxDepthM:    m.fdDepth + 10,
+		BottomType:   bt,
+		VisibilityM:  m.fdVis,
+		CurrentKnots: m.fdCurrent,
+		TempProfile: []protocol.TemperatureProfile{
+			{DepthM: 0, TemperatureC: surfTemp},
+			{DepthM: m.fdDepth + 10, TemperatureC: bottomTemp},
+		},
+		AvailableCylinders: cyls,
+		AvailableGear:      protocol.GearPresets,
 	}
 }
 
@@ -200,10 +304,20 @@ func (m Model) handleEnter() (Model, tea.Cmd) {
 		return m, nil
 	}
 
-	addr := m.serverInput.Value()
-	if addr == "" {
-		addr = "ws://localhost:8080/ws"
+	if m.mode == ModeFreeDive {
+		name := strings.TrimSpace(m.nameInput.Value())
+		if name == "" {
+			m.err = "Name is required"
+			return m, nil
+		}
+		req := ConnectRequest{
+			DisplayName: name,
+			Scenario:    m.buildFreeDiveScenario(),
+		}
+		m.connecting = true
+		return m, func() tea.Msg { return req }
 	}
+
 	name := strings.TrimSpace(m.nameInput.Value())
 	if name == "" {
 		m.err = "Name is required"
@@ -217,11 +331,16 @@ func (m Model) handleEnter() (Model, tea.Cmd) {
 			m.err = "That mission is locked"
 			return m, nil
 		}
+		// Free Dive entry — transition to config screen
+		if mi.ID == "free_dive" {
+			m.mode = ModeFreeDive
+			m.fdFocus = 0
+			return m, nil
+		}
 		scenarioID = mi.ID
 	}
 
 	req := ConnectRequest{
-		ServerAddr:  addr,
 		DisplayName: name,
 		ScenarioID:  scenarioID,
 	}
@@ -259,14 +378,15 @@ func (m Model) View() string {
 		subtitle := components.SubtleStyle.Render("Technical diving simulator")
 		missionList := m.viewMissionList()
 		content = fmt.Sprintf(
-			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
+			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
 			title, subtitle,
 			lipgloss.NewStyle().Bold(true).Render("Select Mission"),
-			"Server:", m.serverInput.View(),
 			"Name:", m.nameInput.View(),
 			"Mission:", missionList,
 			components.SubtleStyle.Render("enter: start  tab: next field  up/down: mission  esc: back"),
 		)
+	case ModeFreeDive:
+		content = m.viewFreeDive()
 	}
 
 	if m.connecting {
@@ -289,7 +409,7 @@ func (m Model) viewMissionList() string {
 		return components.SubtleStyle.Render("  (no missions loaded)")
 	}
 
-	isFocused := m.focusIndex == 2
+	isFocused := m.focusIndex == 1
 
 	var sb strings.Builder
 	// Show a window of missions around the cursor
@@ -307,6 +427,13 @@ func (m Model) viewMissionList() string {
 		cursor := "  "
 		if isFocused && i == m.missionCursor {
 			cursor = components.ActiveStyle.Render("> ")
+		}
+
+		if mi.ID == "free_dive" {
+			line := fmt.Sprintf("%s    %2d. %s",
+				cursor, mi.Order, components.ActiveStyle.Render(mi.Name))
+			sb.WriteString(line + "\n")
+			continue
 		}
 
 		statusIcon := "[X]"
@@ -329,6 +456,38 @@ func (m Model) viewMissionList() string {
 	}
 
 	return sb.String()
+}
+
+func (m Model) viewFreeDive() string {
+	title := components.TitleStyle.Render("Free Dive")
+	subtitle := components.SubtleStyle.Render("Configure your environment")
+
+	fields := []struct {
+		label string
+		value string
+	}{
+		{"Depth", fmt.Sprintf("%.0f m", m.fdDepth)},
+		{"Bottom", bottomTypes[m.fdBottom]},
+		{"Visibility", fmt.Sprintf("%.0f m", m.fdVis)},
+		{"Current", fmt.Sprintf("%.1f kn", m.fdCurrent)},
+		{"Temperature", fmt.Sprintf("%.0f °C", m.fdTemp)},
+	}
+
+	var sb strings.Builder
+	for i, f := range fields {
+		cursor := "  "
+		if i == m.fdFocus {
+			cursor = components.ActiveStyle.Render("> ")
+		}
+		sb.WriteString(fmt.Sprintf("%s%-14s  %s\n", cursor, f.label, f.value))
+	}
+
+	return fmt.Sprintf(
+		"%s\n%s\n\n%s\n%s",
+		title, subtitle,
+		sb.String(),
+		components.SubtleStyle.Render("up/down: field  left/right: adjust  enter: dive  esc: back"),
+	)
 }
 
 // SetError sets an error message to display.

@@ -3,14 +3,9 @@ package resolve
 import "git.sr.ht/~klahr/doing-it-right/protocol"
 
 // ValidateAction checks if the submitted action is valid given diver state.
-// Returns the (possibly corrected) action and any warnings.
+// Caller must skip dead/surfaced divers before calling.
 func ValidateAction(action protocol.Action, d *DiverData) (protocol.Action, []string) {
 	var warnings []string
-
-	// Dead or surfaced divers can't act
-	if d.Status == protocol.StatusDead || d.Status == protocol.StatusSurfaced {
-		return protocol.Action{Type: protocol.ActionHold}, []string{"cannot act in current state"}
-	}
 
 	switch action.Type {
 	case protocol.ActionSetRate:

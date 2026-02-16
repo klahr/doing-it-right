@@ -6,6 +6,7 @@ import (
 )
 
 // ApplyPhysiology updates all physiology systems for a turn.
+// Caller must skip dead/surfaced divers before calling.
 func ApplyPhysiology(action protocol.Action, d *DiverData, ctx *TurnContext) []protocol.Event {
 	var events []protocol.Event
 
@@ -87,8 +88,6 @@ func ApplyPhysiology(action protocol.Action, d *DiverData, ctx *TurnContext) []p
 
 func updateStatus(d *DiverData) {
 	switch {
-	case d.Status == protocol.StatusSurfaced || d.Status == protocol.StatusDead:
-		return
 	case d.Physio.StressPct >= 90 || d.Physio.CNSPct >= 100:
 		d.Status = protocol.StatusCritical
 	case d.Physio.NarcosisSev >= 2 || d.Physio.StressPct >= 60:

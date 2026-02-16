@@ -3,7 +3,7 @@
 Turn-based multiplayer technical diving simulator. Plan dives collaboratively,
 execute them turn-by-turn, and debrief the results.
 
-Go server with a terminal UI client built on [Bubble Tea](https://github.com/charmbracelet/bubbletea).
+Go simulation engine with a terminal UI client built on [Bubble Tea](https://github.com/charmbracelet/bubbletea). The server runs embedded inside the client process.
 
 ## Architecture
 
@@ -23,33 +23,19 @@ gas consumption tracking, and physiology simulation (CNS, narcosis, thermal stre
 Requires Go 1.25+.
 
 ```sh
-make build          # builds bin/server and bin/client
+make build          # builds bin/client
 make test           # runs all module tests
 ```
 
 ## Run
 
-Start the server:
-
-```sh
-./bin/server -addr :8080
-```
-
-Connect with the client:
-
 ```sh
 ./bin/client
 ```
 
-The client connects to `ws://localhost:8080/ws` by default. Enter a name,
-create or join a session, plan the dive together, and lock the plan to start.
-
-## Docker
-
-```sh
-docker build -t doing-it-right .
-docker run -p 8080:8080 doing-it-right
-```
+The client starts an embedded server, connects over a local WebSocket, and
+presents the full game flow: enter a name, select a mission, plan the dive,
+and lock the plan to start.
 
 ## Game Flow
 

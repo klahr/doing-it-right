@@ -2,6 +2,7 @@ package sim
 
 import (
 	"math"
+	"strings"
 	"sync"
 
 	"git.sr.ht/~klahr/doing-it-right/protocol"
@@ -227,11 +228,12 @@ func (e *Engine) Step() StepResult {
 	turnResults := resolve.ResolveTurn(ctx, diverData)
 
 	// Copy results back to engine state
-	narrations := make([]string, 0, len(e.Divers))
+	var narrations []string
 	var tickEvents []protocol.TickDiverEvents
 
 	for i, d := range e.Divers {
 		dd := &diverData[i]
+		prevStatus := d.Status
 		d.DepthM = dd.DepthM
 		d.Cylinders = dd.Cylinders
 		d.ActiveGas = dd.ActiveGas
@@ -240,46 +242,50 @@ func (e *Engine) Step() StepResult {
 		d.MaxDepthM = dd.MaxDepthM
 		d.RateMMin = d.Buoyancy.VelocityMMin()
 
-		// Track max rates and ascent violations
-		rate := d.RateMMin
-		if rate < 0 { // ascending (negative = up)
-			absRate := math.Abs(rate)
-			if absRate > d.MaxAscentMMin {
-				d.MaxAscentMMin = absRate
+		// Only track stats for divers that were active this tick
+		active := prevStatus != protocol.StatusSurfaced && prevStatus != protocol.StatusDead
+		if active {
+			// Track max rates and ascent violations
+			rate := d.RateMMin
+			if rate < 0 { // ascending (negative = up)
+				absRate := math.Abs(rate)
+				if absRate > d.MaxAscentMMin {
+					d.MaxAscentMMin = absRate
+				}
+				if absRate > 9.0 {
+					d.AscentViolations++
+				}
+			} else if rate > d.MaxDescentMMin {
+				d.MaxDescentMMin = rate
 			}
-			if absRate > 9.0 {
-				d.AscentViolations++
+
+			// Track depth stats + profile
+			d.DepthSum += d.DepthM
+			d.DepthCount++
+			d.Profile = append(d.Profile, protocol.DepthRecord{
+				TimeMin: d.RunTimeMin,
+				DepthM:  d.DepthM,
+			})
+
+			// Track max PPO2 and END
+			if d.ActiveGas < len(d.Cylinders) {
+				ppo2 := d.Cylinders[d.ActiveGas].Mix.FO2 * (d.DepthM/10 + 1.0)
+				if ppo2 > d.MaxPPO2 {
+					d.MaxPPO2 = ppo2
+				}
+				endM := physiology.END(d.DepthM, d.Cylinders[d.ActiveGas].Mix.FN2)
+				if endM > d.MaxENDM {
+					d.MaxENDM = endM
+				}
 			}
-		} else if rate > d.MaxDescentMMin {
-			d.MaxDescentMMin = rate
+
+			// Track gas consumed
+			consumed := gas.ConsumptionLiters(
+				gas.DefaultSAC, d.DepthM, e.TurnMin,
+				d.Physio.Workload, d.Physio.StressMultiplier(), d.Physio.ColdMultiplier(),
+			)
+			d.GasConsumed += consumed
 		}
-
-		// Track depth stats + profile
-		d.DepthSum += d.DepthM
-		d.DepthCount++
-		d.Profile = append(d.Profile, protocol.DepthRecord{
-			TimeMin: d.RunTimeMin,
-			DepthM:  d.DepthM,
-		})
-
-		// Track max PPO2 and END
-		if d.ActiveGas < len(d.Cylinders) {
-			ppo2 := d.Cylinders[d.ActiveGas].Mix.FO2 * (d.DepthM/10 + 1.0)
-			if ppo2 > d.MaxPPO2 {
-				d.MaxPPO2 = ppo2
-			}
-			endM := physiology.END(d.DepthM, d.Cylinders[d.ActiveGas].Mix.FN2)
-			if endM > d.MaxENDM {
-				d.MaxENDM = endM
-			}
-		}
-
-		// Track gas consumed
-		consumed := gas.ConsumptionLiters(
-			gas.DefaultSAC, d.DepthM, e.TurnMin,
-			d.Physio.Workload, d.Physio.StressMultiplier(), d.Physio.ColdMultiplier(),
-		)
-		d.GasConsumed += consumed
 
 		if len(turnResults[i].Events) > 0 {
 			tickEvents = append(tickEvents, protocol.TickDiverEvents{
@@ -292,17 +298,9 @@ func (e *Engine) Step() StepResult {
 		}
 	}
 
-	narration := ""
-	if len(narrations) > 0 {
-		narration = narrations[0]
-		for _, n := range narrations[1:] {
-			narration += " " + n
-		}
-	}
-
 	return StepResult{
 		Events:    tickEvents,
-		Narration: narration,
+		Narration: strings.Join(narrations, " "),
 	}
 }
 
@@ -327,24 +325,14 @@ func (e *Engine) AllDiverViews() []protocol.DiverStateView {
 }
 
 // CompletionReason returns a description of why the dive ended.
+// Only valid to call after IsComplete() returns true.
 func (e *Engine) CompletionReason() string {
-	allSurfaced := true
-	anyDead := false
 	for _, d := range e.Divers {
 		if d.Status == protocol.StatusDead {
-			anyDead = true
-		}
-		if d.Status != protocol.StatusSurfaced {
-			allSurfaced = false
+			return "emergency"
 		}
 	}
-	if anyDead {
-		return "emergency"
-	}
-	if allSurfaced {
-		return "surfaced"
-	}
-	return "abort"
+	return "surfaced"
 }
 
 // IsComplete returns true if the dive is over (all surfaced, dead, or aborted).
@@ -370,14 +358,11 @@ func (d *DiverState) View(site *environment.Site) protocol.DiverStateView {
 	}
 
 	ppo2 := 0.0
-	if d.ActiveGas < len(d.Cylinders) {
-		ppo2 = d.Cylinders[d.ActiveGas].Mix.FO2 * (d.DepthM/10 + 1.0)
-	}
-
 	ndl, ceiling, tts := 0.0, 0.0, 0.0
 	endM := 0.0
 	if d.ActiveGas < len(d.Cylinders) {
 		mix := d.Cylinders[d.ActiveGas].Mix
+		ppo2 = mix.FO2 * (d.DepthM/10 + 1.0)
 		if d.DecoModel != nil {
 			ndl = d.DecoModel.NDL(d.DepthM, mix)
 			ceiling = d.DecoModel.Ceiling()

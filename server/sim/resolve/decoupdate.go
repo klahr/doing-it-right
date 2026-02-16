@@ -7,6 +7,7 @@ import (
 )
 
 // ApplyDecoUpdate updates tissue loading and checks deco obligations.
+// Caller must skip dead/surfaced divers before calling.
 func ApplyDecoUpdate(d *DiverData, turnMin float64) []protocol.Event {
 	var events []protocol.Event
 

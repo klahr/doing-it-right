@@ -7,10 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Requires Go 1.25+. Three separate Go modules linked via `replace` directives.
 
 ```sh
-make build              # builds bin/server and bin/client
+make build              # builds bin/client
 make test               # runs tests in all three modules
-make run-server         # go run the server
-make run-client         # go run the client
+make run                # go run the client
 
 # Single-module test
 cd protocol && go test ./...
@@ -25,7 +24,8 @@ cd server && go test ./sim/deco/ -run TestBuhlmann
 Three Go modules sharing a `protocol` module (zero dependencies):
 
 - **`protocol/`** — Shared types, message envelopes, dive plan builder. All WebSocket messages use a `{"type": ..., "payload": ...}` envelope format. Message type constants are in `protocol/messages.go`.
-- **`server/`** — WebSocket server. Key subsystems:
+- **`server/`** — Embedded WebSocket server (no standalone binary; started in-process by the client via `server/hosted/`). Key subsystems:
+  - `server/hosted/` — Embedded server startup, WebSocket handler, scenario definitions
   - `server/session/` — Session and player lifecycle (create/join/reconnect)
   - `server/game/` — Phase-based message handler (`loop.go` dispatches by phase; `planning.go`, `diving.go`, `debrief.go` implement each)
   - `server/sim/` — Physics simulation engine

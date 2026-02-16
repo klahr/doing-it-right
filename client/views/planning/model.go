@@ -361,6 +361,9 @@ func (m Model) removeCylinder() (Model, tea.Cmd) {
 	if len(m.Plan.Cylinders) <= 1 {
 		return m, nil
 	}
+	if m.gasCursor >= len(m.Plan.Cylinders) {
+		m.gasCursor = len(m.Plan.Cylinders) - 1
+	}
 	i := m.gasCursor
 	m.Plan.Cylinders = append(m.Plan.Cylinders[:i], m.Plan.Cylinders[i+1:]...)
 	if m.gasCursor >= len(m.Plan.Cylinders) {
@@ -374,6 +377,9 @@ func (m Model) removeCylinder() (Model, tea.Cmd) {
 func (m Model) cycleGas(dir int) (Model, tea.Cmd) {
 	if len(m.Plan.Cylinders) == 0 {
 		return m, nil
+	}
+	if m.gasCursor >= len(m.Plan.Cylinders) {
+		m.gasCursor = len(m.Plan.Cylinders) - 1
 	}
 	cyl := &m.Plan.Cylinders[m.gasCursor]
 	idx := findPresetIndex(cyl.GasMix.Label)
@@ -393,6 +399,9 @@ func (m Model) cycleGas(dir int) (Model, tea.Cmd) {
 func (m Model) addSlateSegment() (Model, tea.Cmd) {
 	gas := 0
 	depth := 0.0
+	if m.slateCursor >= len(m.Plan.Segments) {
+		m.slateCursor = max(0, len(m.Plan.Segments)-1)
+	}
 	if m.slateCursor < len(m.Plan.Segments) {
 		depth = m.Plan.Segments[m.slateCursor].DepthM
 		gas = m.Plan.Segments[m.slateCursor].Gas
@@ -419,6 +428,9 @@ func (m Model) removeSlateSegment() (Model, tea.Cmd) {
 	if len(m.Plan.Segments) <= 1 {
 		return m, nil
 	}
+	if m.slateCursor >= len(m.Plan.Segments) {
+		m.slateCursor = len(m.Plan.Segments) - 1
+	}
 	i := m.slateCursor
 	m.Plan.Segments = append(m.Plan.Segments[:i], m.Plan.Segments[i+1:]...)
 	if m.slateCursor >= len(m.Plan.Segments) {
@@ -431,6 +443,9 @@ func (m Model) removeSlateSegment() (Model, tea.Cmd) {
 func (m Model) adjustSlateField(dir int) (Model, tea.Cmd) {
 	if len(m.Plan.Segments) == 0 {
 		return m, nil
+	}
+	if m.slateCursor >= len(m.Plan.Segments) {
+		m.slateCursor = len(m.Plan.Segments) - 1
 	}
 	seg := &m.Plan.Segments[m.slateCursor]
 	switch m.slateCol {
@@ -488,9 +503,15 @@ func (m *Model) SetReady(playerID string, ready bool) {
 	}
 }
 
-// SetPlan updates the displayed plan.
+// SetPlan updates the displayed plan, clamping cursors to valid ranges.
 func (m *Model) SetPlan(plan protocol.DivePlan) {
 	m.Plan = plan
+	if m.slateCursor >= len(m.Plan.Segments) {
+		m.slateCursor = max(0, len(m.Plan.Segments)-1)
+	}
+	if m.gasCursor >= len(m.Plan.Cylinders) {
+		m.gasCursor = max(0, len(m.Plan.Cylinders)-1)
+	}
 }
 
 // SetError sets an error to display.

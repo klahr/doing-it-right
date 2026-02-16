@@ -1,4 +1,4 @@
-package main
+package hosted
 
 import "git.sr.ht/~klahr/doing-it-right/protocol"
 
@@ -29,8 +29,7 @@ func MissionList() []*protocol.Scenario {
 	}
 }
 
-// ── Gear preset helpers ──
-
+// Gear preset helpers
 var (
 	gearRecWet     = protocol.FindGearPreset("rec_wet")
 	gearRecDry     = protocol.FindGearPreset("rec_dry")
@@ -39,15 +38,13 @@ var (
 	gearExpedition = protocol.FindGearPreset("expedition")
 )
 
-// ── Gas cylinder helpers ──
-
+// Gas cylinder helpers
 func cyl(label string) protocol.CylinderState {
 	for _, p := range protocol.GasPresets {
 		if p.Label == label {
 			return protocol.MakeCylinder(p)
 		}
 	}
-	// fallback: air
 	return protocol.MakeCylinder(protocol.GasPresets[0])
 }
 
@@ -57,7 +54,7 @@ func cylActive(label string) protocol.CylinderState {
 	return c
 }
 
-// ── Missions ──
+// Missions
 
 func mission1() *protocol.Scenario {
 	return &protocol.Scenario{

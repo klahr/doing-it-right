@@ -25,29 +25,35 @@ func ResolveTurn(ctx *TurnContext, divers []DiverData) []DiverTurnResult {
 	results := make([]DiverTurnResult, len(divers))
 
 	for i := range divers {
-		action := ctx.Actions[divers[i].PlayerID]
+		d := &divers[i]
+		action := ctx.Actions[d.PlayerID]
+
+		// Dead or surfaced divers skip all steps
+		if d.Status == protocol.StatusDead || d.Status == protocol.StatusSurfaced {
+			continue
+		}
 
 		// Step 1: Validate
-		action, warnings := ValidateAction(action, &divers[i])
+		action, warnings := ValidateAction(action, d)
 		results[i].Warnings = warnings
 
-		// Step 2: Movement (vertical buoyancy)
-		ApplyMovement(action, &divers[i], ctx.TurnMin)
+		// Step 2: Movement
+		ApplyMovement(action, d, ctx.TurnMin)
 
 		// Step 3: Gas ops
-		gasEvents := ApplyGasOps(action, &divers[i], ctx.TurnMin)
+		gasEvents := ApplyGasOps(action, d, ctx.TurnMin)
 		results[i].Events = append(results[i].Events, gasEvents...)
 
 		// Step 4: Deco update
-		decoEvents := ApplyDecoUpdate(&divers[i], ctx.TurnMin)
+		decoEvents := ApplyDecoUpdate(d, ctx.TurnMin)
 		results[i].Events = append(results[i].Events, decoEvents...)
 
 		// Step 5: Physiology
-		physEvents := ApplyPhysiology(action, &divers[i], ctx)
+		physEvents := ApplyPhysiology(action, d, ctx)
 		results[i].Events = append(results[i].Events, physEvents...)
 
 		// Step 6: Summary
-		results[i].Narration = BuildNarration(action, &divers[i], results[i].Events)
+		results[i].Narration = BuildNarration(action, d, results[i].Events)
 	}
 
 	return results

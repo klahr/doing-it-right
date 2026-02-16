@@ -9,7 +9,6 @@ import (
 // SaveData persists player progress across sessions.
 type SaveData struct {
 	PlayerName string   `json:"player_name"`
-	ServerAddr string   `json:"server_addr"`
 	Completed  []string `json:"completed"`
 }
 

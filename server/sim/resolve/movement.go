@@ -3,10 +3,8 @@ package resolve
 import "git.sr.ht/~klahr/doing-it-right/protocol"
 
 // ApplyMovement updates the diver's depth using the buoyancy physics model.
+// Caller must skip dead/surfaced divers before calling.
 func ApplyMovement(action protocol.Action, d *DiverData, turnMin float64) {
-	if d.Status == protocol.StatusDead {
-		return
-	}
 	dt := turnMin * 60.0 // seconds
 
 	switch action.Type {
@@ -41,8 +39,8 @@ func ApplyMovement(action protocol.Action, d *DiverData, turnMin float64) {
 		d.Status = protocol.StatusSurfaced
 	}
 
-	// Surface check: diver at surface after having been underwater (at least 1m deep)
-	if d.DepthM <= 0 && d.MaxDepthM >= 1.0 {
+	// Surface check: diver at or near the surface after having been underwater
+	if d.DepthM <= 0.5 && d.MaxDepthM >= 1.0 {
 		d.DepthM = 0
 		d.Buoyancy.VelocityMS = 0
 		d.Status = protocol.StatusSurfaced

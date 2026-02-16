@@ -1,11 +1,7 @@
-.PHONY: build build-server build-client test clean
+.PHONY: build test clean
 
-build: build-server build-client
-
-build-server:
+build:
 	cd server && go build -o ../bin/server .
-
-build-client:
 	cd client && go build -o ../bin/client .
 
 test:
@@ -20,4 +16,7 @@ run-server:
 	cd server && go run . $(ARGS)
 
 run-client:
+	cd client && go run . $(ARGS)
+
+run:
 	cd client && go run . $(ARGS)

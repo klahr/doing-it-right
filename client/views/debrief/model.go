@@ -139,14 +139,11 @@ func (m Model) View() string {
 
 		// Depth profile spark line
 		if len(diver.DepthProfile) > 0 {
-			profileWidth := 40
 			w := m.width
 			if w <= 0 {
 				w = 80
 			}
-			if w-16 < profileWidth {
-				profileWidth = w - 16
-			}
+			profileWidth := w - 16
 			if profileWidth < 10 {
 				profileWidth = 10
 			}
@@ -159,25 +156,49 @@ func (m Model) View() string {
 			}
 
 			if maxD > 0 {
-				sb.WriteString("    Profile: ")
 				nPoints := len(diver.DepthProfile)
-				chars := []string{"▁", "▂", "▃", "▅", "█"}
+				blocks := []string{" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}
+				levels := 16 // two rows of 8 levels each
+
+				// Compute level per column (0=surface, 15=max depth)
+				colLevels := make([]int, profileWidth)
 				for col := 0; col < profileWidth; col++ {
 					idx := col * nPoints / profileWidth
 					if idx >= nPoints {
 						idx = nPoints - 1
 					}
-					p := diver.DepthProfile[idx]
-					barH := int(p.DepthM / maxD * float64(len(chars)-1))
-					if barH >= len(chars) {
-						barH = len(chars) - 1
+					lv := int(diver.DepthProfile[idx].DepthM / maxD * float64(levels))
+					if lv > levels {
+						lv = levels
 					}
-					if barH < 0 {
-						barH = 0
-					}
-					sb.WriteString(chars[barH])
+					colLevels[col] = lv
 				}
-				sb.WriteString(fmt.Sprintf(" (%.0fm max)\n", maxD))
+
+				// Top row: levels 1-8
+				sb.WriteString("    Profile: ")
+				for col := 0; col < profileWidth; col++ {
+					lv := colLevels[col]
+					if lv <= 0 {
+						sb.WriteString(" ")
+					} else if lv <= 8 {
+						sb.WriteString(blocks[lv])
+					} else {
+						sb.WriteString(blocks[8])
+					}
+				}
+				sb.WriteString(fmt.Sprintf(" 0m\n"))
+
+				// Bottom row: levels 9-16
+				sb.WriteString("             ")
+				for col := 0; col < profileWidth; col++ {
+					lv := colLevels[col]
+					if lv <= 8 {
+						sb.WriteString(" ")
+					} else {
+						sb.WriteString(blocks[lv-8])
+					}
+				}
+				sb.WriteString(fmt.Sprintf(" %.0fm\n", maxD))
 			}
 		}
 

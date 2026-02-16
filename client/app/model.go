@@ -7,6 +7,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"io"
+	"log/slog"
+
 	"git.sr.ht/~klahr/doing-it-right/client/net"
 	"git.sr.ht/~klahr/doing-it-right/client/save"
 	"git.sr.ht/~klahr/doing-it-right/client/views/connect"
@@ -15,6 +18,7 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/client/views/lobby"
 	"git.sr.ht/~klahr/doing-it-right/client/views/planning"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
+	"git.sr.ht/~klahr/doing-it-right/server/hosted"
 )
 
 // ViewState tracks which view is active.
@@ -56,11 +60,12 @@ func clientMissions() []missionMeta {
 
 // Model is the root Bubble Tea model.
 type Model struct {
-	view     ViewState
-	client   *net.Client
-	playerID string
-	isHost   bool
-	saveData save.SaveData
+	view           ViewState
+	client         *net.Client
+	embeddedServer *hosted.Server
+	playerID       string
+	isHost         bool
+	saveData       save.SaveData
 
 	connect  connect.Model
 	lobby    lobby.Model
@@ -110,6 +115,13 @@ func buildMissionOptions(sd save.SaveData) []connect.MissionOption {
 			Done:     sd.IsCompleted(m.ID),
 		}
 	}
+	// Append "Free Dive" as the last entry — always unlocked, never done
+	opts = append(opts, connect.MissionOption{
+		ID:       "free_dive",
+		Name:     "Free Dive",
+		Order:    len(missions) + 1,
+		Unlocked: true,
+	})
 	return opts
 }
 
@@ -128,31 +140,45 @@ func listenCmd(client *net.Client) tea.Cmd {
 	}
 }
 
-// connectCmd dials the server, sends the initial message, reads the response.
+// connectCmd starts an embedded server, dials it, sends the initial message, reads the response.
 func connectCmd(req connect.ConnectRequest) tea.Cmd {
 	return func() tea.Msg {
-		client := net.New(req.ServerAddr)
+		silentLog := slog.New(slog.NewTextHandler(io.Discard, nil))
+		srv, err := hosted.Start(silentLog)
+		if err != nil {
+			return ConnErrorMsg{Err: fmt.Errorf("start server: %w", err)}
+		}
+
+		addr := "ws://" + srv.Addr + "/ws"
+		client := net.New(addr)
 		if err := client.Dial(context.Background()); err != nil {
+			srv.Stop()
 			return ConnErrorMsg{Err: err}
 		}
 
 		ctx := context.Background()
-		scenarioID := req.ScenarioID
-		if scenarioID == "" {
-			scenarioID = "default"
-		}
-		err := client.Send(ctx, protocol.TypeCreateSession, protocol.CreateSessionMsg{
+		createMsg := protocol.CreateSessionMsg{
 			DisplayName: req.DisplayName,
-			ScenarioID:  scenarioID,
-		})
+		}
+		if req.Scenario != nil {
+			createMsg.Scenario = req.Scenario
+		} else {
+			createMsg.ScenarioID = req.ScenarioID
+			if createMsg.ScenarioID == "" {
+				createMsg.ScenarioID = "default"
+			}
+		}
+		err = client.Send(ctx, protocol.TypeCreateSession, createMsg)
 		if err != nil {
 			client.Close()
+			srv.Stop()
 			return ConnErrorMsg{Err: err}
 		}
 
 		env, err := client.Recv(ctx)
 		if err != nil {
 			client.Close()
+			srv.Stop()
 			return ConnErrorMsg{Err: err}
 		}
 
@@ -162,6 +188,7 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 			json.Unmarshal(env.Payload, &msg)
 			return connectedResult{
 				client: client,
+				server: srv,
 				info: SessionInfoMsg{
 					SessionCode:    msg.SessionCode,
 					ReconnectToken: msg.ReconnectToken,
@@ -176,15 +203,16 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 				},
 				isHost:      true,
 				displayName: req.DisplayName,
-				serverAddr:  req.ServerAddr,
 			}
 		case protocol.TypeError:
 			var errMsg protocol.ErrorMsg
 			json.Unmarshal(env.Payload, &errMsg)
 			client.Close()
+			srv.Stop()
 			return ConnErrorMsg{Err: fmt.Errorf("%s: %s", errMsg.Code, errMsg.Message)}
 		default:
 			client.Close()
+			srv.Stop()
 			return ConnErrorMsg{Err: fmt.Errorf("unexpected response: %s", env.Type)}
 		}
 	}
@@ -193,8 +221,8 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 // connectedResult is an internal message carrying the client + session info.
 type connectedResult struct {
 	client      *net.Client
+	server      *hosted.Server
 	info        SessionInfoMsg
 	isHost      bool
 	displayName string
-	serverAddr  string
 }

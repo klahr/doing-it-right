@@ -14,6 +14,14 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 )
 
+// gameViewHeight returns the height available for game views (reserving 1 line for status bar).
+func gameViewHeight(h int) int {
+	if h <= 1 {
+		return 1
+	}
+	return h - 1
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Handle global messages first
 	switch msg := msg.(type) {
@@ -21,41 +29,33 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.connect.SetSize(msg.Width, msg.Height)
-		// Reserve 1 line for status bar in game views
-		h := msg.Height - 1
-		if h < 1 {
-			h = 1
-		}
-		m.lobby.SetSize(msg.Width, h)
-		m.planning.SetSize(msg.Width, h)
-		m.diving.SetSize(msg.Width, h)
-		m.debrief.SetSize(msg.Width, h)
+		gh := gameViewHeight(msg.Height)
+		m.lobby.SetSize(msg.Width, gh)
+		m.planning.SetSize(msg.Width, gh)
+		m.diving.SetSize(msg.Width, gh)
+		m.debrief.SetSize(msg.Width, gh)
 
 	case connectedResult:
 		m.client = msg.client
+		m.embeddedServer = msg.server
 		m.playerID = msg.info.PlayerID
 		m.isHost = msg.isHost
 		m.sessionCode = msg.info.SessionCode
 		m.reconnectToken = msg.info.ReconnectToken
 		m.connected = true
 
-		// Persist name and server for next session
+		// Persist name for next session
 		m.saveData.PlayerName = msg.displayName
-		m.saveData.ServerAddr = msg.serverAddr
 		m.saveData.Save()
 
 		m.lobby = lobby.New(msg.info.SessionCode, msg.info.PlayerID, msg.isHost, msg.info.Players)
-		h := m.height - 1
-		if h < 1 {
-			h = 1
-		}
-		m.lobby.SetSize(m.width, h)
+		m.lobby.SetSize(m.width, gameViewHeight(m.height))
 		m.diving.SetPlayerID(msg.info.PlayerID)
 		m.view = ViewLobby
 		return m, tea.Batch(listenCmd(m.client), m.lobby.Init())
 
 	case ConnErrorMsg:
-		if m.view == ViewConnect {
+		if m.view == ViewConnect && m.connected {
 			errStr := "connection failed"
 			if msg.Err != nil {
 				errStr = msg.Err.Error()
@@ -70,7 +70,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Auto-start solo lobby once server confirms ready
 		var extra tea.Cmd
 		if m.view == ViewLobby && m.isHost && len(m.lobby.Players) == 1 && m.lobby.AllReady() {
-			extra = m.sendStartGame()
+			extra = m.sendCmd(protocol.TypeStartGame, protocol.StartGameMsg{})
 		}
 		// Keep listening
 		return m, tea.Batch(listenCmd(m.client), extra)
@@ -80,8 +80,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch m.view {
 	case ViewConnect:
-		var connectMsg tea.Msg = msg
-		m.connect, cmd = m.connect.Update(connectMsg)
+		m.connect, cmd = m.connect.Update(msg)
 		// Check if connect view emitted a ConnectRequest
 		if req, ok := msg.(connect.ConnectRequest); ok {
 			return m, connectCmd(req)
@@ -93,9 +92,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Handle lobby actions
 		switch msg.(type) {
 		case lobby.ToggleReadyMsg:
-			return m, m.sendToggleReady()
+			return m, m.sendToggleReady(m.lobby.Players)
 		case lobby.StartGameMsg:
-			return m, m.sendStartGame()
+			return m, m.sendCmd(protocol.TypeStartGame, protocol.StartGameMsg{})
 		}
 		return m, cmd
 
@@ -104,11 +103,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Handle planning actions
 		switch msg := msg.(type) {
 		case planning.SendPlanMsg:
-			return m, m.sendUpdatePlan(msg.Plan)
+			return m, m.sendCmd(protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{Plan: msg.Plan})
 		case planning.ToggleReadyMsg:
-			return m, m.sendPlanningToggleReady()
+			return m, m.sendToggleReady(m.planning.Players)
 		case planning.LockPlanMsg:
-			return m, m.sendLockPlan()
+			return m, m.sendCmd(protocol.TypeLockPlan, protocol.LockPlanMsg{})
 		}
 		return m, cmd
 
@@ -117,11 +116,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Handle diving actions
 		switch msg := msg.(type) {
 		case diving.SetRateMsg:
-			return m, m.sendSetRate(msg.Rate)
+			return m, m.sendCmd(protocol.TypeSetRate, protocol.SetRateMsg{Rate: msg.Rate})
 		case diving.CommandMsg:
-			return m, m.sendCommand(msg.Action)
+			return m, m.sendCmd(protocol.TypeCommand, protocol.CommandMsg{Action: msg.Action})
 		case diving.StopAllMsg:
-			return m, m.sendSetRate(0)
+			return m, m.sendCmd(protocol.TypeSetRate, protocol.SetRateMsg{Rate: 0})
 		}
 		return m, cmd
 
@@ -142,7 +141,11 @@ func (m Model) returnToConnect() Model {
 	if m.client != nil {
 		m.client.Close()
 	}
+	if m.embeddedServer != nil {
+		m.embeddedServer.Stop()
+	}
 	m.client = nil
+	m.embeddedServer = nil
 	m.connected = false
 	m.sessionCode = ""
 	m.reconnectToken = ""
@@ -150,10 +153,19 @@ func (m Model) returnToConnect() Model {
 	c := connect.New()
 	c.SetSaveData(m.saveData)
 	c.SetMissions(buildMissionOptions(m.saveData))
+	c.SetSize(m.width, m.height)
 	m.connect = c
 	m.debrief.Reset()
 	m.view = ViewConnect
 	return m
+}
+
+// startDivingView builds plan segments and transitions to the diving view.
+func (m *Model) startDivingView() {
+	plan := m.planning.Plan
+	plan.BuildSegments()
+	m.diving.SetPlan(plan)
+	m.view = ViewDiving
 }
 
 func (m Model) handleServerMsg(env protocol.Envelope) Model {
@@ -198,17 +210,10 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 		switch msg.Phase {
 		case protocol.PhasePlanning:
 			m.planning.Init(m.playerID, m.isHost, msg.Scenario, m.lobby.Players)
-			h := m.height - 1
-			if h < 1 {
-				h = 1
-			}
-			m.planning.SetSize(m.width, h)
+			m.planning.SetSize(m.width, gameViewHeight(m.height))
 			m.view = ViewPlanning
 		case protocol.PhaseDiving:
-			plan := m.planning.Plan
-			plan.BuildSegments()
-			m.diving.SetPlan(plan)
-			m.view = ViewDiving
+			m.startDivingView()
 		case protocol.PhaseDebrief:
 			m.view = ViewDebrief
 		}
@@ -261,10 +266,7 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 		case protocol.PhasePlanning:
 			m.view = ViewPlanning
 		case protocol.PhaseDiving:
-			plan := m.planning.Plan
-			plan.BuildSegments()
-			m.diving.SetPlan(plan)
-			m.view = ViewDiving
+			m.startDivingView()
 		case protocol.PhaseDebrief:
 			m.view = ViewDebrief
 		}
@@ -286,97 +288,24 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 	return m
 }
 
-func (m Model) sendToggleReady() tea.Cmd {
-	if m.client == nil {
-		return nil
-	}
-	// Find current ready state and toggle
+func (m Model) sendToggleReady(players []protocol.PlayerInfo) tea.Cmd {
 	ready := true
-	for _, p := range m.lobby.Players {
+	for _, p := range players {
 		if p.ID == m.playerID {
 			ready = !p.IsReady
 			break
 		}
 	}
-	return func() tea.Msg {
-		m.client.Send(context.Background(), protocol.TypeSetReady, protocol.SetReadyMsg{
-			Ready: ready,
-		})
-		return nil
-	}
+	return m.sendCmd(protocol.TypeSetReady, protocol.SetReadyMsg{Ready: ready})
 }
 
-func (m Model) sendStartGame() tea.Cmd {
+// sendCmd wraps a protocol message as a tea.Cmd that sends it to the server.
+func (m Model) sendCmd(msgType string, payload any) tea.Cmd {
 	if m.client == nil {
 		return nil
 	}
 	return func() tea.Msg {
-		m.client.Send(context.Background(), protocol.TypeStartGame, protocol.StartGameMsg{})
-		return nil
-	}
-}
-
-func (m Model) sendUpdatePlan(plan protocol.DivePlan) tea.Cmd {
-	if m.client == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		m.client.Send(context.Background(), protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{
-			Plan: plan,
-		})
-		return nil
-	}
-}
-
-func (m Model) sendPlanningToggleReady() tea.Cmd {
-	if m.client == nil {
-		return nil
-	}
-	ready := true
-	for _, p := range m.planning.Players {
-		if p.ID == m.playerID {
-			ready = !p.IsReady
-			break
-		}
-	}
-	return func() tea.Msg {
-		m.client.Send(context.Background(), protocol.TypeSetReady, protocol.SetReadyMsg{
-			Ready: ready,
-		})
-		return nil
-	}
-}
-
-func (m Model) sendLockPlan() tea.Cmd {
-	if m.client == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		m.client.Send(context.Background(), protocol.TypeLockPlan, protocol.LockPlanMsg{})
-		return nil
-	}
-}
-
-func (m Model) sendSetRate(rate float64) tea.Cmd {
-	if m.client == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		m.client.Send(context.Background(), protocol.TypeSetRate, protocol.SetRateMsg{
-			Rate: rate,
-		})
-		return nil
-	}
-}
-
-func (m Model) sendCommand(action protocol.Action) tea.Cmd {
-	if m.client == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		m.client.Send(context.Background(), protocol.TypeCommand, protocol.CommandMsg{
-			Action: action,
-		})
+		m.client.Send(context.Background(), msgType, payload)
 		return nil
 	}
 }

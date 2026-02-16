@@ -50,6 +50,14 @@ func (h *Handler) runTicker(ctx context.Context, sess *session.Session, state *d
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// Stop if all players have disconnected
+			if sess.ConnectedCount() == 0 {
+				h.mu.Lock()
+				delete(h.dives, sess.Code)
+				h.mu.Unlock()
+				return
+			}
+
 			state.mu.Lock()
 			var tickMsg protocol.TickMsg
 			complete := false
@@ -91,10 +99,7 @@ func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, playe
 
 	case protocol.TypeRequestState:
 		state := sess.StateSync()
-		h.mu.RLock()
-		ds := h.dives[sess.Code]
-		h.mu.RUnlock()
-		if ds != nil {
+		if ds := h.getDiveState(sess); ds != nil {
 			ds.mu.Lock()
 			state.Divers = ds.engine.AllDiverViews()
 			state.Tick = ds.engine.Tick
@@ -107,20 +112,21 @@ func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, playe
 	}
 }
 
+func (h *Handler) getDiveState(sess *session.Session) *diveState {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.dives[sess.Code]
+}
+
 func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, player *session.Player, env protocol.Envelope) error {
 	msg, err := transport.ParsePayload[protocol.SetRateMsg](env)
 	if err != nil {
 		return sendError(ctx, player, "invalid_payload", err.Error())
 	}
-
-	h.mu.RLock()
-	state := h.dives[sess.Code]
-	h.mu.RUnlock()
-
+	state := h.getDiveState(sess)
 	if state == nil {
 		return sendError(ctx, player, "no_dive", "dive not initialized")
 	}
-
 	state.engine.SetWingInput(player.ID, msg.Rate)
 	return nil
 }
@@ -130,15 +136,10 @@ func (h *Handler) handleCommand(ctx context.Context, sess *session.Session, play
 	if err != nil {
 		return sendError(ctx, player, "invalid_payload", err.Error())
 	}
-
-	h.mu.RLock()
-	state := h.dives[sess.Code]
-	h.mu.RUnlock()
-
+	state := h.getDiveState(sess)
 	if state == nil {
 		return sendError(ctx, player, "no_dive", "dive not initialized")
 	}
-
 	state.engine.QueueCommand(player.ID, msg.Action)
 	return nil
 }
@@ -166,7 +167,7 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 			MaxAscentMMin:    d.MaxAscentMMin,
 			MaxDescentMMin:   d.MaxDescentMMin,
 			AscentViolations: d.AscentViolations,
-			DepthProfile:     downsampleProfile(d.Profile, 200),
+			DepthProfile:     downsampleProfile(d.Profile, 1000),
 			FinalStatus:      d.Status,
 		})
 	}

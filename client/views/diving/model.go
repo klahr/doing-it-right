@@ -188,25 +188,19 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m, tea.Quit
 
 	case "k", "K", "up":
-		// Cycle inflate: off → normal → fast → off
-		switch {
-		case m.wingInput == 0.5:
+		// Cycle inflate: off → normal → fast → normal → fast ...
+		if m.wingInput == 0.5 {
 			m.wingInput = 1.0
-		case m.wingInput == 1.0:
-			m.wingInput = 0
-		default:
+		} else {
 			m.wingInput = 0.5
 		}
 		return m, func() tea.Msg { return SetRateMsg{Rate: m.wingInput} }
 
 	case "j", "J", "down":
-		// Cycle deflate: off → normal → fast → off
-		switch {
-		case m.wingInput == -0.5:
+		// Cycle deflate: off → normal → fast → normal → fast ...
+		if m.wingInput == -0.5 {
 			m.wingInput = -1.0
-		case m.wingInput == -1.0:
-			m.wingInput = 0
-		default:
+		} else {
 			m.wingInput = -0.5
 		}
 		return m, func() tea.Msg { return SetRateMsg{Rate: m.wingInput} }
@@ -348,9 +342,7 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 		wingBarW = 5
 	}
 	wingFilled := int(float64(wingBarW) * wingPct / 100)
-	if wingFilled > wingBarW {
-		wingFilled = wingBarW
-	}
+	wingFilled = max(0, min(wingFilled, wingBarW))
 	wingBar := lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Render(strings.Repeat("█", wingFilled))
 	wingEmpty := strings.Repeat("░", wingBarW-wingFilled)
 	sb.WriteString(fmt.Sprintf("  Wing: %4.1f/%4.0f L %s%s\n", s.WingGasL, s.WingCapL, wingBar, wingEmpty))
@@ -381,9 +373,7 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 			barW = 5
 		}
 		filled := int(float64(barW) * pct / 100)
-		if filled > barW {
-			filled = barW
-		}
+		filled = max(0, min(filled, barW))
 		bar := lipgloss.NewStyle().Foreground(gasColor).Render(strings.Repeat("█", filled))
 		empty := strings.Repeat("░", barW-filled)
 
