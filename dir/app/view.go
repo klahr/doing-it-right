@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 
-	"git.sr.ht/~klahr/doing-it-right/client/components"
+	"git.sr.ht/~klahr/doing-it-right/dir/components"
 )
 
 func (m Model) View() string {

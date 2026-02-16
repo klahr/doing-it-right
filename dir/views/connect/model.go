@@ -8,8 +8,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"git.sr.ht/~klahr/doing-it-right/client/components"
-	"git.sr.ht/~klahr/doing-it-right/client/save"
+	"git.sr.ht/~klahr/doing-it-right/dir/components"
+	"git.sr.ht/~klahr/doing-it-right/dir/save"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 )
 

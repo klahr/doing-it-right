@@ -1,5 +1,5 @@
 # Binaries
-/client/client
+/dir/dir
 /bin/
 
 # IDE
@@ -17,3 +17,4 @@ Thumbs.db
 *.exe
 *.test
 *.out
+/playtest

@@ -6,11 +6,11 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"git.sr.ht/~klahr/doing-it-right/client/views/connect"
-	"git.sr.ht/~klahr/doing-it-right/client/views/debrief"
-	"git.sr.ht/~klahr/doing-it-right/client/views/diving"
-	"git.sr.ht/~klahr/doing-it-right/client/views/lobby"
-	"git.sr.ht/~klahr/doing-it-right/client/views/planning"
+	"git.sr.ht/~klahr/doing-it-right/dir/views/connect"
+	"git.sr.ht/~klahr/doing-it-right/dir/views/debrief"
+	"git.sr.ht/~klahr/doing-it-right/dir/views/diving"
+	"git.sr.ht/~klahr/doing-it-right/dir/views/lobby"
+	"git.sr.ht/~klahr/doing-it-right/dir/views/planning"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 )
 

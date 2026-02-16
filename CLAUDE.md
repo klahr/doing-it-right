@@ -7,9 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Requires Go 1.25+. Three separate Go modules linked via `replace` directives.
 
 ```sh
-make build              # builds bin/client
+make build              # builds bin/dir
 make test               # runs tests in all three modules
-make run                # go run the client
+make run                # go run dir
 
 # Single-module test
 cd protocol && go test ./...
@@ -30,7 +30,7 @@ Three Go modules sharing a `protocol` module (zero dependencies):
   - `server/game/` — Phase-based message handler (`loop.go` dispatches by phase; `planning.go`, `diving.go`, `debrief.go` implement each)
   - `server/sim/` — Physics simulation engine
   - `server/transport/` — WebSocket connection wrapper
-- **`client/`** — Terminal UI using Bubble Tea. Root model in `client/app/model.go` owns a view per game phase (`client/views/{connect,lobby,planning,diving,debrief}/`). Reusable UI components in `client/components/`.
+- **`dir/`** — Terminal UI using Bubble Tea. Root model in `dir/app/model.go` owns a view per game phase (`dir/views/{connect,lobby,planning,diving,debrief}/`). Reusable UI components in `dir/components/`.
 - **`playtest/`** — Headless integration tests that connect to a running server over WebSocket.
 
 All three non-protocol modules depend on `protocol` via a local `replace` directive in their `go.mod`.

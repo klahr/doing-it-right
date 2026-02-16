@@ -1,4 +1,4 @@
-module git.sr.ht/~klahr/doing-it-right/client
+module git.sr.ht/~klahr/doing-it-right/dir
 
 go 1.25.7
 

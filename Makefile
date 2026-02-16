@@ -1,15 +1,15 @@
 .PHONY: build test clean
 
 build:
-	cd client && go build -o ../bin/client .
+	cd dir && go build -o ../bin/dir .
 
 test:
 	cd protocol && go test ./...
 	cd server && go test ./...
-	cd client && go test ./...
+	cd dir && go test ./...
 
 clean:
 	rm -rf bin/
 
 run:
-	cd client && go run . $(ARGS)
+	cd dir && go run . $(ARGS)

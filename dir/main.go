@@ -10,7 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"git.sr.ht/~klahr/doing-it-right/client/app"
+	"git.sr.ht/~klahr/doing-it-right/dir/app"
 	"git.sr.ht/~klahr/doing-it-right/server/hosted"
 )
 

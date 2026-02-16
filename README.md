@@ -12,7 +12,7 @@ Three Go modules with a shared protocol:
 ```
 protocol/   JSON message types, dive plan builder (zero dependencies)
 server/     WebSocket server, session management, simulation engine
-client/     Terminal UI (Bubble Tea + Lipgloss)
+dir/     Terminal UI (Bubble Tea + Lipgloss)
 ```
 
 The server runs a Buhlmann ZHL-16C decompression model with gradient factors,
@@ -23,14 +23,14 @@ gas consumption tracking, and physiology simulation (CNS, narcosis, thermal stre
 Requires Go 1.25+.
 
 ```sh
-make build          # builds bin/client
+make build          # builds bin/dir
 make test           # runs all module tests
 ```
 
 ## Run
 
 ```sh
-./bin/client
+./bin/dir
 ```
 
 The client starts an embedded server, connects over a local WebSocket, and
