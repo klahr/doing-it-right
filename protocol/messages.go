@@ -37,10 +37,6 @@ type SetRateMsg struct {
 	Rate float64 `json:"rate"` // wing input: +1=inflate, -1=deflate, 0=hold
 }
 
-type SetSwimMsg struct {
-	Input float64 `json:"input"` // swim input: -1=backward, 0=stop, +1=forward
-}
-
 type CommandMsg struct {
 	Action Action `json:"action"`
 }
@@ -122,11 +118,14 @@ type TickMsg struct {
 	Divers    []DiverStateView `json:"divers"`
 	Events    []TickDiverEvents `json:"events,omitempty"`
 	Narration string           `json:"narration,omitempty"`
-	Treasures []TreasureState  `json:"treasures,omitempty"`
 }
 
 type DiveCompleteMsg struct {
 	Reason string `json:"reason"` // "surfaced", "abort", "emergency"
+}
+
+type MissionCompleteMsg struct {
+	Result MissionResult `json:"result"`
 }
 
 // DepthRecord is a single point in the depth profile.
@@ -137,24 +136,29 @@ type DepthRecord struct {
 
 // DiverDebrief summarizes one diver's dive performance.
 type DiverDebrief struct {
-	PlayerID      string         `json:"player_id"`
-	DisplayName   string         `json:"display_name"`
-	MaxDepthM     float64        `json:"max_depth_m"`
-	AvgDepthM     float64        `json:"avg_depth_m"`
-	RunTimeMin    float64        `json:"run_time_min"`
-	GasConsumedL  float64        `json:"gas_consumed_l"`
-	MaxPPO2       float64        `json:"max_ppo2"`
-	MaxENDM       float64        `json:"max_end_m"`
-	PeakCNSPct    float64        `json:"peak_cns_pct"`
-	PeakStressPct float64        `json:"peak_stress_pct"`
-	DepthProfile  []DepthRecord  `json:"depth_profile"`
-	FinalStatus   DiverStatus    `json:"final_status"`
+	PlayerID         string         `json:"player_id"`
+	DisplayName      string         `json:"display_name"`
+	MaxDepthM        float64        `json:"max_depth_m"`
+	AvgDepthM        float64        `json:"avg_depth_m"`
+	RunTimeMin       float64        `json:"run_time_min"`
+	GasConsumedL     float64        `json:"gas_consumed_l"`
+	MaxPPO2          float64        `json:"max_ppo2"`
+	MaxENDM          float64        `json:"max_end_m"`
+	PeakCNSPct       float64        `json:"peak_cns_pct"`
+	PeakStressPct    float64        `json:"peak_stress_pct"`
+	MaxAscentMMin    float64        `json:"max_ascent_mmin"`
+	MaxDescentMMin   float64        `json:"max_descent_mmin"`
+	AscentViolations int            `json:"ascent_violations"`
+	Score            int            `json:"score"`
+	DepthProfile     []DepthRecord  `json:"depth_profile"`
+	FinalStatus      DiverStatus    `json:"final_status"`
 }
 
 type DebriefMsg struct {
 	Divers  []DiverDebrief `json:"divers"`
 	Outcome string         `json:"outcome"` // "success", "partial", "failure"
 	Summary string         `json:"summary"`
+	Score   int            `json:"score"`
 }
 
 type ErrorMsg struct {
@@ -177,7 +181,6 @@ const (
 	TypeSetReady      = "set_ready"
 	TypeUpdatePlan    = "update_plan"
 	TypeSetRate = "set_rate"
-	TypeSetSwim = "set_swim"
 	TypeCommand = "command"
 	TypeStartGame     = "start_game"
 	TypeLockPlan      = "lock_plan"
@@ -197,6 +200,7 @@ const (
 	TypeReadyState        = "ready_state"
 	TypeTick              = "tick"
 	TypeDiveComplete      = "dive_complete"
+	TypeMissionComplete   = "mission_complete"
 	TypeDebrief           = "debrief"
 	TypeError             = "error"
 	TypeServerChat        = "server_chat"

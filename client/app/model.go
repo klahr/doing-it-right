@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"git.sr.ht/~klahr/doing-it-right/client/net"
+	"git.sr.ht/~klahr/doing-it-right/client/save"
 	"git.sr.ht/~klahr/doing-it-right/client/views/connect"
 	"git.sr.ht/~klahr/doing-it-right/client/views/debrief"
 	"git.sr.ht/~klahr/doing-it-right/client/views/diving"
@@ -27,12 +28,39 @@ const (
 	ViewDebrief
 )
 
+// missionMeta is static mission metadata for the connect screen.
+type missionMeta struct {
+	ID     string
+	Name   string
+	DepthM float64
+	Order  int
+}
+
+// clientMissions returns the static mission list matching the server's 12 missions.
+func clientMissions() []missionMeta {
+	return []missionMeta{
+		{"dive_6m", "First Breath", 6, 1},
+		{"dive_12m", "The Shallows", 12, 2},
+		{"dive_18m", "Reef Cruise", 18, 3},
+		{"dive_24m", "The Wall", 24, 4},
+		{"dive_30m", "Deep Air", 30, 5},
+		{"dive_36m", "Narcosis", 36, 6},
+		{"dive_42m", "First Nitrox", 42, 7},
+		{"dive_50m", "Deco Obligation", 50, 8},
+		{"dive_60m", "Trimix Intro", 60, 9},
+		{"dive_72m", "Deep Trimix", 72, 10},
+		{"dive_85m", "Heavy Deco", 85, 11},
+		{"dive_100m", "The Hundred", 100, 12},
+	}
+}
+
 // Model is the root Bubble Tea model.
 type Model struct {
 	view     ViewState
 	client   *net.Client
 	playerID string
 	isHost   bool
+	saveData save.SaveData
 
 	connect  connect.Model
 	lobby    lobby.Model
@@ -49,12 +77,40 @@ type Model struct {
 
 // New creates the root model.
 func New() Model {
+	sd := save.Load()
+
+	c := connect.New()
+	c.SetSaveData(sd)
+	c.SetMissions(buildMissionOptions(sd))
+
 	return Model{
-		view:    ViewConnect,
-		connect: connect.New(),
-		diving:  diving.New(),
-		debrief: debrief.New(),
+		view:     ViewConnect,
+		connect:  c,
+		diving:   diving.New(),
+		debrief:  debrief.New(),
+		saveData: sd,
 	}
+}
+
+// buildMissionOptions creates the connect screen's mission list from save data.
+func buildMissionOptions(sd save.SaveData) []connect.MissionOption {
+	missions := clientMissions()
+	opts := make([]connect.MissionOption, len(missions))
+	for i, m := range missions {
+		unlocked := i == 0 // first mission always unlocked
+		if i > 0 {
+			unlocked = sd.IsCompleted(missions[i-1].ID)
+		}
+		opts[i] = connect.MissionOption{
+			ID:       m.ID,
+			Name:     m.Name,
+			DepthM:   m.DepthM,
+			Order:    m.Order,
+			Unlocked: unlocked,
+			Done:     sd.IsCompleted(m.ID),
+		}
+	}
+	return opts
 }
 
 func (m Model) Init() tea.Cmd {
@@ -127,7 +183,9 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 					}},
 					Phase: protocol.PhaseLobby,
 				},
-				isHost: true,
+				isHost:      true,
+				displayName: req.DisplayName,
+				serverAddr:  req.ServerAddr,
 			}
 		case protocol.TypeSessionJoined:
 			var msg protocol.SessionJoinedMsg
@@ -141,7 +199,9 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 					Players:        msg.Players,
 					Phase:          msg.Phase,
 				},
-				isHost: false,
+				isHost:      false,
+				displayName: req.DisplayName,
+				serverAddr:  req.ServerAddr,
 			}
 		case protocol.TypeError:
 			var errMsg protocol.ErrorMsg
@@ -157,7 +217,9 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 
 // connectedResult is an internal message carrying the client + session info.
 type connectedResult struct {
-	client *net.Client
-	info   SessionInfoMsg
-	isHost bool
+	client      *net.Client
+	info        SessionInfoMsg
+	isHost      bool
+	displayName string
+	serverAddr  string
 }

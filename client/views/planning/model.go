@@ -81,18 +81,14 @@ func (m *Model) Init(playerID string, isHost bool, scenario *protocol.Scenario, 
 	}
 	m.Players = players
 
+	m.Plan = protocol.DivePlan{
+		GFLow:  30,
+		GFHigh: 70,
+	}
 	if scenario != nil {
-		m.Plan = scenario.DefaultPlan
-		if m.Plan.GFLow == 0 {
-			m.Plan.GFLow = 30
-		}
-		if m.Plan.GFHigh == 0 {
-			m.Plan.GFHigh = 70
-		}
-		if m.Plan.MaxDepthM == 0 {
-			m.Plan.MaxDepthM = scenario.MaxDepthM
-		}
-		if len(m.Plan.Cylinders) == 0 && len(scenario.AvailableCylinders) > 0 {
+		m.Plan.ScenarioID = scenario.ID
+		m.Plan.MaxDepthM = scenario.TargetDepthM
+		if len(scenario.AvailableCylinders) > 0 {
 			m.Plan.Cylinders = scenario.AvailableCylinders
 		}
 	}
@@ -107,8 +103,6 @@ func (m *Model) Init(playerID string, isHost bool, scenario *protocol.Scenario, 
 			IsActive:      true,
 		}}
 	}
-
-	m.Plan.BuildSegments()
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -376,9 +370,14 @@ func (m Model) addSlateSegment() (Model, tea.Cmd) {
 		DurMin: 1,
 		Gas:    gas,
 	}
-	idx := m.slateCursor + 1
-	m.Plan.Segments = append(m.Plan.Segments[:idx], append([]protocol.PlanSegment{seg}, m.Plan.Segments[idx:]...)...)
-	m.slateCursor = idx
+	if len(m.Plan.Segments) == 0 {
+		m.Plan.Segments = []protocol.PlanSegment{seg}
+		m.slateCursor = 0
+	} else {
+		idx := m.slateCursor + 1
+		m.Plan.Segments = append(m.Plan.Segments[:idx], append([]protocol.PlanSegment{seg}, m.Plan.Segments[idx:]...)...)
+		m.slateCursor = idx
+	}
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 }
@@ -509,19 +508,9 @@ func (m Model) viewPlan(width int) string {
 		if m.Scenario.Description != "" {
 			sb.WriteString(components.SubtleStyle.Render("  "+m.Scenario.Description) + "\n")
 		}
-		if m.Scenario.Cave != nil {
+		if m.Scenario.TargetDepthM > 0 {
 			sb.WriteString(components.SubtleStyle.Render(fmt.Sprintf(
-				"  Cave: %.0fm long", m.Scenario.Cave.Length(),
-			)) + "\n")
-		}
-		if len(m.Scenario.Treasures) > 0 {
-			totalValue := 0
-			for _, t := range m.Scenario.Treasures {
-				totalValue += t.Value
-			}
-			sb.WriteString(components.SubtleStyle.Render(fmt.Sprintf(
-				"  Treasures: %d items (total value: %d)",
-				len(m.Scenario.Treasures), totalValue,
+				"  Target: %.0fm", m.Scenario.TargetDepthM,
 			)) + "\n")
 		}
 		sb.WriteString("\n")

@@ -27,9 +27,14 @@ func newPlayerID() string {
 
 func main() {
 	addr := flag.String("addr", ":8080", "listen address")
+	verbose := flag.Bool("v", false, "verbose logging")
 	flag.Parse()
 
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	level := slog.LevelWarn
+	if *verbose {
+		level = slog.LevelDebug
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
 	sessions := session.NewManager(log)
 	gameHandler := game.NewHandler(sessions, log)
@@ -72,7 +77,7 @@ func handleWS(ctx context.Context, w http.ResponseWriter, r *http.Request, sessi
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "goodbye")
 
-	log.Info("new websocket connection", "remote", r.RemoteAddr)
+	log.Debug("new websocket connection", "remote", r.RemoteAddr)
 
 	// First message must be create_session, join_session, or reconnect
 	env, err := conn.ReadEnvelope(ctx)
@@ -105,7 +110,7 @@ func handleWS(ctx context.Context, w http.ResponseWriter, r *http.Request, sessi
 	for {
 		env, err := conn.ReadEnvelope(ctx)
 		if err != nil {
-			log.Info("connection closed", "player", player.DisplayName, "err", err)
+			log.Debug("connection closed", "player", player.DisplayName, "err", err)
 			player.Disconnect()
 			sess.Broadcast(ctx, protocol.TypePlayerLeft, protocol.PlayerLeftMsg{
 				PlayerID:    player.ID,
@@ -115,7 +120,7 @@ func handleWS(ctx context.Context, w http.ResponseWriter, r *http.Request, sessi
 		}
 
 		if env.Type == protocol.TypeLeaveSession {
-			log.Info("player leaving", "player", player.DisplayName)
+			log.Debug("player leaving", "player", player.DisplayName)
 			player.Disconnect()
 			sess.Broadcast(ctx, protocol.TypePlayerLeft, protocol.PlayerLeftMsg{
 				PlayerID:    player.ID,
@@ -175,6 +180,9 @@ func handleCreate(ctx context.Context, conn *transport.Conn, env protocol.Envelo
 		ReconnectToken: token,
 		PlayerID:       player.ID,
 	})
+
+	// Solo flow: go straight to planning
+	sess.SetPhase(ctx, protocol.PhasePlanning)
 
 	return sess, player, nil
 }
@@ -263,48 +271,22 @@ func handleReconnect(ctx context.Context, conn *transport.Conn, env protocol.Env
 		DisplayName: player.DisplayName,
 	}, player.ID)
 
-	log.Info("player reconnected", "player", player.DisplayName, "session", sess.Code)
+	log.Debug("player reconnected", "player", player.DisplayName, "session", sess.Code)
 	return sess, player, nil
 }
 
 func defaultScenario() *protocol.Scenario {
+	missions := MissionList()
+	if len(missions) > 0 {
+		return missions[0]
+	}
 	return &protocol.Scenario{
-		ID:           "default",
-		Name:         "Coral Wall",
-		Description:  "A coral wall descending to 40m with mild current and good visibility.",
-		MaxDepthM:    40,
-		BottomType:   "wall",
-		VisibilityM:  15,
-		CurrentKnots: 0.5,
+		ID: "dive_6m", Name: "First Breath", Order: 1,
+		Description:  "Your first dive.",
+		TargetDepthM: 6, MaxDepthM: 10,
+		BottomType: "reef", VisibilityM: 20,
 		TempProfile: []protocol.TemperatureProfile{
 			{DepthM: 0, TemperatureC: 26},
-			{DepthM: 20, TemperatureC: 23},
-			{DepthM: 40, TemperatureC: 20},
-		},
-		AvailableCylinders: []protocol.CylinderState{
-			{
-				GasMix:        protocol.GasMix{Label: "Air", FO2: 0.21, FHe: 0, FN2: 0.79, MOD: 56.7},
-				VolumeLiters:  11.1,
-				StartPressure: 207,
-				Pressure:      207,
-				IsActive:      true,
-			},
-		},
-		DefaultPlan: protocol.DivePlan{
-			ScenarioID:  "default",
-			MaxDepthM:   30,
-			BottomTimeM: 20,
-			GFLow:       30,
-			GFHigh:      70,
-			Cylinders: []protocol.CylinderState{
-				{
-					GasMix:        protocol.GasMix{Label: "Air", FO2: 0.21, FHe: 0, FN2: 0.79, MOD: 56.7},
-					VolumeLiters:  11.1,
-					StartPressure: 207,
-					Pressure:      207,
-					IsActive:      true,
-				},
-			},
 		},
 	}
 }

@@ -75,9 +75,6 @@ func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, playe
 	case protocol.TypeSetRate:
 		return h.handleSetRate(ctx, sess, player, env)
 
-	case protocol.TypeSetSwim:
-		return h.handleSetSwim(ctx, sess, player, env)
-
 	case protocol.TypeCommand:
 		return h.handleCommand(ctx, sess, player, env)
 
@@ -120,24 +117,6 @@ func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, play
 	return nil
 }
 
-func (h *Handler) handleSetSwim(ctx context.Context, sess *session.Session, player *session.Player, env protocol.Envelope) error {
-	msg, err := transport.ParsePayload[protocol.SetSwimMsg](env)
-	if err != nil {
-		return sendError(ctx, player, "invalid_payload", err.Error())
-	}
-
-	h.mu.RLock()
-	state := h.dives[sess.Code]
-	h.mu.RUnlock()
-
-	if state == nil {
-		return sendError(ctx, player, "no_dive", "dive not initialized")
-	}
-
-	state.engine.SetSwimInput(player.ID, msg.Input)
-	return nil
-}
-
 func (h *Handler) handleCommand(ctx context.Context, sess *session.Session, player *session.Player, env protocol.Envelope) error {
 	msg, err := transport.ParsePayload[protocol.CommandMsg](env)
 	if err != nil {
@@ -166,18 +145,21 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 		}
 
 		divers = append(divers, protocol.DiverDebrief{
-			PlayerID:      d.PlayerID,
-			DisplayName:   d.DisplayName,
-			MaxDepthM:     d.MaxDepthM,
-			AvgDepthM:     avgDepth,
-			RunTimeMin:    d.RunTimeMin,
-			GasConsumedL:  d.GasConsumed,
-			MaxPPO2:       d.MaxPPO2,
-			MaxENDM:       d.MaxENDM,
-			PeakCNSPct:    d.Physio.CNSPct,
-			PeakStressPct: d.Physio.StressPct,
-			DepthProfile:  d.Profile,
-			FinalStatus:   d.Status,
+			PlayerID:         d.PlayerID,
+			DisplayName:      d.DisplayName,
+			MaxDepthM:        d.MaxDepthM,
+			AvgDepthM:        avgDepth,
+			RunTimeMin:       d.RunTimeMin,
+			GasConsumedL:     d.GasConsumed,
+			MaxPPO2:          d.MaxPPO2,
+			MaxENDM:          d.MaxENDM,
+			PeakCNSPct:       d.Physio.CNSPct,
+			PeakStressPct:    d.Physio.StressPct,
+			MaxAscentMMin:    d.MaxAscentMMin,
+			MaxDescentMMin:   d.MaxDescentMMin,
+			AscentViolations: d.AscentViolations,
+			DepthProfile:     d.Profile,
+			FinalStatus:      d.Status,
 		})
 	}
 	state.mu.Unlock()
@@ -190,10 +172,52 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 		}
 	}
 
+	// Check mission completion and compute scores
+	if sess.Scenario != nil && sess.Scenario.TargetDepthM > 0 {
+		for i, d := range divers {
+			completed := d.MaxDepthM >= sess.Scenario.TargetDepthM && d.FinalStatus == protocol.StatusSurfaced
+			sess.Broadcast(ctx, protocol.TypeMissionComplete, protocol.MissionCompleteMsg{
+				Result: protocol.MissionResult{
+					MissionID:    sess.Scenario.ID,
+					TargetDepthM: sess.Scenario.TargetDepthM,
+					MaxDepthM:    d.MaxDepthM,
+					Completed:    completed,
+				},
+			})
+
+			// Compute score
+			score := 0
+			if d.FinalStatus != protocol.StatusDead && completed {
+				score = 100
+				score -= d.AscentViolations // -1 per fast ascent tick
+				if d.MaxPPO2 > 1.6 {
+					score -= 10
+				}
+				if d.PeakCNSPct > 80 {
+					score -= 10
+				}
+				if d.PeakStressPct > 60 {
+					score -= 5
+				}
+				if score < 0 {
+					score = 0
+				}
+			}
+			divers[i].Score = score
+		}
+	}
+
+	// For single-player, set top-level score from first diver
+	debriefScore := 0
+	if len(divers) > 0 {
+		debriefScore = divers[0].Score
+	}
+
 	sess.Broadcast(ctx, protocol.TypeDebrief, protocol.DebriefMsg{
 		Divers:  divers,
 		Outcome: outcome,
 		Summary: "Dive complete.",
+		Score:   debriefScore,
 	})
 
 	// Clean up and transition to debrief

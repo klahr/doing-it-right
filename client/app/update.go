@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"git.sr.ht/~klahr/doing-it-right/client/views/connect"
+	"git.sr.ht/~klahr/doing-it-right/client/views/debrief"
 	"git.sr.ht/~klahr/doing-it-right/client/views/diving"
 	"git.sr.ht/~klahr/doing-it-right/client/views/lobby"
 	"git.sr.ht/~klahr/doing-it-right/client/views/planning"
@@ -38,6 +39,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.reconnectToken = msg.info.ReconnectToken
 		m.connected = true
 
+		// Persist name and server for next session
+		m.saveData.PlayerName = msg.displayName
+		m.saveData.ServerAddr = msg.serverAddr
+		m.saveData.Save()
+
 		m.lobby = lobby.New(msg.info.SessionCode, msg.info.PlayerID, msg.isHost, msg.info.Players)
 		h := m.height - 1
 		if h < 1 {
@@ -46,7 +52,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.lobby.SetSize(m.width, h)
 		m.diving.SetPlayerID(msg.info.PlayerID)
 		m.view = ViewLobby
-		return m, listenCmd(m.client)
+		return m, tea.Batch(listenCmd(m.client), m.lobby.Init())
 
 	case ConnErrorMsg:
 		if m.view == ViewConnect {
@@ -107,21 +113,42 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg := msg.(type) {
 		case diving.SetRateMsg:
 			return m, m.sendSetRate(msg.Rate)
-		case diving.SetSwimMsg:
-			return m, m.sendSetSwim(msg.Input)
 		case diving.CommandMsg:
 			return m, m.sendCommand(msg.Action)
 		case diving.StopAllMsg:
-			return m, tea.Batch(m.sendSetRate(0), m.sendSetSwim(0))
+			return m, m.sendSetRate(0)
 		}
 		return m, cmd
 
 	case ViewDebrief:
 		m.debrief, cmd = m.debrief.Update(msg)
+		// Handle continue → return to connect screen
+		if _, ok := msg.(debrief.ContinueMsg); ok {
+			return m.returnToConnect(), nil
+		}
 		return m, cmd
 	}
 
 	return m, nil
+}
+
+// returnToConnect resets state and returns to the connect screen.
+func (m Model) returnToConnect() Model {
+	if m.client != nil {
+		m.client.Close()
+	}
+	m.client = nil
+	m.connected = false
+	m.sessionCode = ""
+	m.reconnectToken = ""
+
+	c := connect.New()
+	c.SetSaveData(m.saveData)
+	c.SetMissions(buildMissionOptions(m.saveData))
+	m.connect = c
+	m.debrief.Reset()
+	m.view = ViewConnect
+	return m
 }
 
 func (m Model) handleServerMsg(env protocol.Envelope) Model {
@@ -176,9 +203,6 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 			plan := m.planning.Plan
 			plan.BuildSegments()
 			m.diving.SetPlan(plan)
-			if msg.Scenario != nil && msg.Scenario.Cave != nil {
-				m.diving.SetCave(msg.Scenario.Cave)
-			}
 			m.view = ViewDiving
 		case protocol.PhaseDebrief:
 			m.view = ViewDebrief
@@ -200,6 +224,15 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 	case protocol.TypeDiveComplete:
 		// Dive ended — debrief will follow
 		m.view = ViewDiving // stay on diving until debrief arrives
+
+	case protocol.TypeMissionComplete:
+		var msg protocol.MissionCompleteMsg
+		json.Unmarshal(env.Payload, &msg)
+		m.debrief.HandleMissionComplete(msg.Result)
+		if msg.Result.Completed {
+			m.saveData.AddCompleted(msg.Result.MissionID)
+			m.saveData.Save()
+		}
 
 	case protocol.TypeDebrief:
 		var msg protocol.DebriefMsg
@@ -226,9 +259,6 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 			plan := m.planning.Plan
 			plan.BuildSegments()
 			m.diving.SetPlan(plan)
-			if msg.Scenario != nil && msg.Scenario.Cave != nil {
-				m.diving.SetCave(msg.Scenario.Cave)
-			}
 			m.view = ViewDiving
 		case protocol.PhaseDebrief:
 			m.view = ViewDebrief
@@ -329,18 +359,6 @@ func (m Model) sendSetRate(rate float64) tea.Cmd {
 	return func() tea.Msg {
 		m.client.Send(context.Background(), protocol.TypeSetRate, protocol.SetRateMsg{
 			Rate: rate,
-		})
-		return nil
-	}
-}
-
-func (m Model) sendSetSwim(input float64) tea.Cmd {
-	if m.client == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		m.client.Send(context.Background(), protocol.TypeSetSwim, protocol.SetSwimMsg{
-			Input: input,
 		})
 		return nil
 	}

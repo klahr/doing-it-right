@@ -41,7 +41,7 @@ func (s *Session) AddPlayer(p *Player) error {
 		return fmt.Errorf("session is full")
 	}
 	s.Players = append(s.Players, p)
-	s.log.Info("player added", "player", p.DisplayName, "count", len(s.Players))
+	s.log.Debug("player added", "player", p.DisplayName, "count", len(s.Players))
 	return nil
 }
 
@@ -52,7 +52,7 @@ func (s *Session) RemovePlayer(playerID string) {
 	for i, p := range s.Players {
 		if p.ID == playerID {
 			s.Players = append(s.Players[:i], s.Players[i+1:]...)
-			s.log.Info("player removed", "player", p.DisplayName)
+			s.log.Debug("player removed", "player", p.DisplayName)
 			return
 		}
 	}
@@ -178,7 +178,7 @@ func (s *Session) SetPhase(ctx context.Context, phase protocol.Phase) {
 		p.SetReady(false)
 	}
 
-	s.log.Info("phase changed", "phase", phase)
+	s.log.Debug("phase changed", "phase", phase)
 	s.Broadcast(ctx, protocol.TypePhaseChanged, protocol.PhaseChangedMsg{
 		Phase:    phase,
 		Scenario: s.Scenario,

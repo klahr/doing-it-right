@@ -23,10 +23,10 @@ func (m Model) View() string {
 		keys = "tab: section  ←→: adjust  r: ready  ctrl+c: quit"
 	case ViewDiving:
 		phase = "DIVING"
-		keys = "j/k: rate  0: hold  g: gas  !: abort  ctrl+c: quit"
+		keys = "k/j: inflate/deflate  0: stop  g: gas  !: abort  ctrl+c: quit"
 	case ViewDebrief:
 		phase = "DEBRIEF"
-		keys = "q: quit"
+		keys = "c/enter: continue  q: quit"
 	}
 
 	statusBar := components.StatusBar(m.connected, phase, keys, m.width)

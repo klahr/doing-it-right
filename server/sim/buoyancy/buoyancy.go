@@ -20,9 +20,8 @@ const (
 
 // Model holds per-diver buoyancy state.
 type Model struct {
-	WingGasL    float64 // surface-equivalent liters of gas in the wing (0 to WingCapL)
-	VelocityMS  float64 // current vertical velocity (m/s, positive = descending)
-	ExtraMassKg float64 // extra weight from carried treasure
+	WingGasL   float64 // surface-equivalent liters of gas in the wing (0 to WingCapL)
+	VelocityMS float64 // current vertical velocity (m/s, positive = descending)
 }
 
 // NewModel returns a buoyancy model at surface with empty wing.
@@ -58,10 +57,10 @@ func (m *Model) Step(wingInput, depth, dt float64) (newDepth float64, gasConsume
 	wingVol := m.WingGasL / ambientP
 	suitBuoy := SuitBuoyKg / math.Pow(ambientP, SuitCompExp)
 	wingBuoy := wingVol * WaterDensity
-	netDownKg := OverweightKg + m.ExtraMassKg - wingBuoy - suitBuoy
+	netDownKg := OverweightKg - wingBuoy - suitBuoy
 
 	// 3. Acceleration (positive = sinking)
-	totalMass := DiverMassKg + m.ExtraMassKg
+	totalMass := DiverMassKg
 	accel := netDownKg * G / totalMass
 
 	// 4. Drag (opposes velocity)
@@ -94,7 +93,7 @@ func (m *Model) NetBuoyancyKg(depth float64) float64 {
 	suitBuoy := SuitBuoyKg / math.Pow(ambientP, SuitCompExp)
 	wingBuoy := wingVol * WaterDensity
 	// netDownKg is positive when sinking; negate for "buoyancy" (positive = floating)
-	return wingBuoy + suitBuoy - OverweightKg - m.ExtraMassKg
+	return wingBuoy + suitBuoy - OverweightKg
 }
 
 // VelocityMMin returns the current velocity in m/min (positive = descending).

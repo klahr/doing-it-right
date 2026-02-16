@@ -51,7 +51,7 @@ func (m *Manager) Create() (*Session, error) {
 
 	sess := NewSession(code, m.log)
 	m.sessions[code] = sess
-	m.log.Info("session created", "code", code)
+	m.log.Debug("session created", "code", code)
 	return sess, nil
 }
 

@@ -33,6 +33,13 @@ func New(sessionCode, playerID string, isHost bool, players []protocol.PlayerInf
 }
 
 func (m Model) Init() tea.Cmd {
+	// Auto-ready and auto-start for solo sessions
+	if m.IsHost && len(m.Players) == 1 {
+		return tea.Batch(
+			func() tea.Msg { return ToggleReadyMsg{} },
+			func() tea.Msg { return StartGameMsg{} },
+		)
+	}
 	return nil
 }
 

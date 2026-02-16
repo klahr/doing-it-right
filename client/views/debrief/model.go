@@ -11,11 +11,15 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 )
 
+// ContinueMsg is emitted when the player wants to return to the connect screen.
+type ContinueMsg struct{}
+
 // Model is the debrief phase view.
 type Model struct {
-	debrief *protocol.DebriefMsg
-	width   int
-	height  int
+	debrief        *protocol.DebriefMsg
+	missionResult  *protocol.MissionResult
+	width          int
+	height         int
 }
 
 func New() Model {
@@ -27,6 +31,17 @@ func (m *Model) HandleDebrief(msg protocol.DebriefMsg) {
 	m.debrief = &msg
 }
 
+// HandleMissionComplete stores the mission result for display.
+func (m *Model) HandleMissionComplete(result protocol.MissionResult) {
+	m.missionResult = &result
+}
+
+// Reset clears debrief state for a new session.
+func (m *Model) Reset() {
+	m.debrief = nil
+	m.missionResult = nil
+}
+
 func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -35,8 +50,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 	case tea.KeyMsg:
-		if msg.String() == "ctrl+c" || msg.String() == "q" {
+		switch msg.String() {
+		case "ctrl+c":
 			return m, tea.Quit
+		case "q":
+			return m, tea.Quit
+		case "c", "enter":
+			return m, func() tea.Msg { return ContinueMsg{} }
 		}
 	}
 	return m, nil
@@ -54,6 +74,28 @@ func (m Model) View() string {
 
 	var sb strings.Builder
 	d := m.debrief
+
+	// Mission result banner
+	if m.missionResult != nil {
+		if m.missionResult.Completed {
+			sb.WriteString(components.SuccessStyle.Render("  MISSION COMPLETE!") + "\n")
+			sb.WriteString(components.SuccessStyle.Render("  Next mission unlocked!") + "\n")
+		} else {
+			sb.WriteString(components.ErrorStyle.Render("  MISSION FAILED") + "\n")
+			sb.WriteString(components.SubtleStyle.Render(fmt.Sprintf(
+				"  Target: %.0fm  Reached: %.0fm",
+				m.missionResult.TargetDepthM, m.missionResult.MaxDepthM)) + "\n")
+		}
+	}
+
+	// Score
+	scoreStyle := components.SuccessStyle
+	if d.Score < 50 {
+		scoreStyle = components.ErrorStyle
+	} else if d.Score < 80 {
+		scoreStyle = components.WarningStyle
+	}
+	sb.WriteString(fmt.Sprintf("  Score: %s\n\n", scoreStyle.Render(fmt.Sprintf("%d/100", d.Score))))
 
 	// Outcome header
 	outcomeStyle := components.SuccessStyle
@@ -79,6 +121,12 @@ func (m Model) View() string {
 			diver.GasConsumedL, diver.MaxPPO2, diver.PeakCNSPct))
 		sb.WriteString(fmt.Sprintf("    Max END: %.0f m   Peak stress: %.0f%%\n",
 			diver.MaxENDM, diver.PeakStressPct))
+		ascentStyle := lipgloss.NewStyle()
+		if diver.MaxAscentMMin > 9 {
+			ascentStyle = components.ErrorStyle
+		}
+		sb.WriteString(fmt.Sprintf("    Max ascent: %s m/min   Violations: %d\n",
+			ascentStyle.Render(fmt.Sprintf("%.0f", diver.MaxAscentMMin)), diver.AscentViolations))
 
 		statusStyle := lipgloss.NewStyle()
 		switch diver.FinalStatus {
@@ -112,7 +160,6 @@ func (m Model) View() string {
 
 			if maxD > 0 {
 				sb.WriteString("    Profile: ")
-				// Sample the profile down to profileWidth points
 				nPoints := len(diver.DepthProfile)
 				chars := []string{"▁", "▂", "▃", "▅", "█"}
 				for col := 0; col < profileWidth; col++ {
@@ -137,7 +184,7 @@ func (m Model) View() string {
 		sb.WriteString("\n")
 	}
 
-	sb.WriteString("  " + components.SubtleStyle.Render("q: quit"))
+	sb.WriteString("  " + components.SubtleStyle.Render("c/enter: continue  q: quit"))
 
 	content := sb.String()
 	if m.width > 0 && m.height > 0 {
