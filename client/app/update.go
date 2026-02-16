@@ -37,7 +37,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case connectedResult:
 		m.client = msg.client
-		m.embeddedServer = msg.server
+		if msg.ownsSrv {
+			m.embeddedServer = msg.server
+			m.ownsSrv = true
+		}
 		m.playerID = msg.info.PlayerID
 		m.isHost = msg.isHost
 		m.sessionCode = msg.info.SessionCode
@@ -83,7 +86,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.connect, cmd = m.connect.Update(msg)
 		// Check if connect view emitted a ConnectRequest
 		if req, ok := msg.(connect.ConnectRequest); ok {
-			return m, connectCmd(req)
+			return m, connectCmd(m.embeddedServer, req)
 		}
 		return m, cmd
 
@@ -141,11 +144,12 @@ func (m Model) returnToConnect() Model {
 	if m.client != nil {
 		m.client.Close()
 	}
-	if m.embeddedServer != nil {
+	if m.ownsSrv && m.embeddedServer != nil {
 		m.embeddedServer.Stop()
+		m.embeddedServer = nil
 	}
 	m.client = nil
-	m.embeddedServer = nil
+	m.ownsSrv = false
 	m.connected = false
 	m.sessionCode = ""
 	m.reconnectToken = ""
@@ -239,6 +243,7 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 		var msg protocol.MissionCompleteMsg
 		json.Unmarshal(env.Payload, &msg)
 		m.debrief.HandleMissionComplete(msg.Result)
+		m.missionID = msg.Result.MissionID
 		if msg.Result.Completed {
 			m.saveData.AddCompleted(msg.Result.MissionID)
 			m.saveData.Save()
@@ -248,6 +253,10 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 		var msg protocol.DebriefMsg
 		json.Unmarshal(env.Payload, &msg)
 		m.debrief.HandleDebrief(msg)
+		if m.missionID != "" && msg.Grade != "" {
+			m.saveData.SetBestGrade(m.missionID, msg.Grade)
+			m.saveData.Save()
+		}
 		m.view = ViewDebrief
 
 	case protocol.TypeStateSync:

@@ -44,7 +44,11 @@ type Model struct {
 	safetyDepthM   float64 // target depth from plan's safety segment
 	safetyDurMin   float64 // planned duration in minutes
 	safetyTimeMin  float64 // accumulated time within zone
+	safetySkipped  bool    // true if diver left zone without completing the stop
 	lastRunTimeMin float64 // previous tick's RunTimeMin for computing deltas
+
+	// Gas switch confirmation
+	pendingGas int // -1 = no pending switch, >= 0 = awaiting confirmation
 
 	// Layout
 	width  int
@@ -52,7 +56,7 @@ type Model struct {
 }
 
 func New() Model {
-	return Model{}
+	return Model{pendingGas: -1}
 }
 
 // SetPlayerID sets the local player's ID for identifying "your" state.
@@ -137,7 +141,17 @@ func (m *Model) advanceSegment(yours *protocol.DiverStateView) {
 			// Gas switches are instantaneous markers
 			m.activeSegment++
 			continue
-		case protocol.SegSafety, protocol.SegDeco:
+		case protocol.SegSafety:
+			// Complete when diver has clearly left the zone upward
+			if yours.DepthM < seg.DepthM-1.5 {
+				if m.safetyTimeMin < m.safetyDurMin {
+					m.safetySkipped = true
+				}
+				m.activeSegment++
+				continue
+			}
+			return
+		case protocol.SegDeco:
 			// Complete when diver has clearly left the zone upward
 			if yours.DepthM < seg.DepthM-1.5 {
 				m.activeSegment++
@@ -183,6 +197,21 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
+	// If a gas switch is pending, only g/enter confirm — anything else cancels.
+	if m.pendingGas >= 0 {
+		switch msg.String() {
+		case "g", "enter":
+			idx := m.pendingGas
+			m.pendingGas = -1
+			return m, func() tea.Msg {
+				return CommandMsg{Action: protocol.Action{Type: protocol.ActionSwitchGas, GasIndex: idx}}
+			}
+		default:
+			m.pendingGas = -1
+			return m, nil
+		}
+	}
+
 	switch msg.String() {
 	case "ctrl+c":
 		return m, tea.Quit
@@ -216,13 +245,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m, func() tea.Msg { return StopAllMsg{} }
 
 	case "g":
-		// Gas switch — cycle to next cylinder
+		// Gas switch — first press selects, second confirms
 		yours := m.yourState()
 		if yours != nil && len(yours.Cylinders) > 1 {
-			next := (yours.ActiveGas + 1) % len(yours.Cylinders)
-			return m, func() tea.Msg {
-				return CommandMsg{Action: protocol.Action{Type: protocol.ActionSwitchGas, GasIndex: next}}
-			}
+			m.pendingGas = (yours.ActiveGas + 1) % len(yours.Cylinders)
 		}
 		return m, nil
 
@@ -421,6 +447,24 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 		}
 	}
 
+	// Gas switch confirmation prompt
+	if m.pendingGas >= 0 && m.pendingGas < len(s.Cylinders) {
+		gas := s.Cylinders[m.pendingGas].GasMix
+		ppo2 := gas.FO2 * (s.DepthM/10 + 1)
+		promptStyle := components.WarningStyle
+		label := "SWITCH GAS →"
+		extra := ""
+		if ppo2 > 1.6 {
+			promptStyle = components.ErrorStyle
+			label = "⚠ FATAL PPO2"
+			extra = fmt.Sprintf(" (%.2f)", ppo2)
+		}
+		sb.WriteString(fmt.Sprintf("\n  %s %s%s? %s",
+			promptStyle.Render(label),
+			gas.Label, extra,
+			components.SubtleStyle.Render("g/enter=confirm, any=cancel")))
+	}
+
 	// Controls help
 	sb.WriteString("\n" + components.SubtleStyle.Render("  k:inflate j:deflate left:stop g:gas !:abort 0/spc:stop"))
 
@@ -459,7 +503,11 @@ func (m Model) viewReference(s *protocol.DiverStateView, w, h int) string {
 			style := lipgloss.NewStyle()
 			if i < activeIdx || (s != nil && s.Status == protocol.StatusSurfaced) {
 				style = components.SubtleStyle
-				marker = components.SuccessStyle.Render("✓ ")
+				if seg.Type == protocol.SegSafety && m.safetySkipped {
+					marker = components.ErrorStyle.Render("✗ ")
+				} else {
+					marker = components.SuccessStyle.Render("✓ ")
+				}
 			} else if i == activeIdx {
 				style = components.ActiveStyle
 				marker = components.ActiveStyle.Render("← ")

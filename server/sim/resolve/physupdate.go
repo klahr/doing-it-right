@@ -87,6 +87,10 @@ func ApplyPhysiology(action protocol.Action, d *DiverData, ctx *TurnContext) []p
 }
 
 func updateStatus(d *DiverData) {
+	// Don't overwrite terminal states set by movement (surfaced) or earlier checks (dead)
+	if d.Status == protocol.StatusSurfaced || d.Status == protocol.StatusDead {
+		return
+	}
 	switch {
 	case d.Physio.StressPct >= 90 || d.Physio.CNSPct >= 100:
 		d.Status = protocol.StatusCritical

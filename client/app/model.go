@@ -63,6 +63,7 @@ type Model struct {
 	view           ViewState
 	client         *net.Client
 	embeddedServer *hosted.Server
+	ownsSrv        bool // true if we started the server (should stop on disconnect)
 	playerID       string
 	isHost         bool
 	saveData       save.SaveData
@@ -75,26 +76,41 @@ type Model struct {
 
 	sessionCode    string
 	reconnectToken string
+	missionID      string // current mission ID (for grade save)
 	connected      bool
 	width          int
 	height         int
 }
 
+// Option configures the root model.
+type Option func(*Model)
+
+// WithServer sets a pre-started embedded server to reuse for all connections.
+func WithServer(srv *hosted.Server) Option {
+	return func(m *Model) {
+		m.embeddedServer = srv
+	}
+}
+
 // New creates the root model.
-func New() Model {
+func New(opts ...Option) Model {
 	sd := save.Load()
 
 	c := connect.New()
 	c.SetSaveData(sd)
 	c.SetMissions(buildMissionOptions(sd))
 
-	return Model{
+	m := Model{
 		view:     ViewConnect,
 		connect:  c,
 		diving:   diving.New(),
 		debrief:  debrief.New(),
 		saveData: sd,
 	}
+	for _, opt := range opts {
+		opt(&m)
+	}
+	return m
 }
 
 // buildMissionOptions creates the connect screen's mission list from save data.
@@ -107,12 +123,13 @@ func buildMissionOptions(sd save.SaveData) []connect.MissionOption {
 			unlocked = sd.IsCompleted(missions[i-1].ID)
 		}
 		opts[i] = connect.MissionOption{
-			ID:       m.ID,
-			Name:     m.Name,
-			DepthM:   m.DepthM,
-			Order:    m.Order,
-			Unlocked: unlocked,
-			Done:     sd.IsCompleted(m.ID),
+			ID:        m.ID,
+			Name:      m.Name,
+			DepthM:    m.DepthM,
+			Order:     m.Order,
+			Unlocked:  unlocked,
+			Done:      sd.IsCompleted(m.ID),
+			BestGrade: sd.BestGrade(m.ID),
 		}
 	}
 	// Append "Free Dive" as the last entry — always unlocked, never done
@@ -140,19 +157,26 @@ func listenCmd(client *net.Client) tea.Cmd {
 	}
 }
 
-// connectCmd starts an embedded server, dials it, sends the initial message, reads the response.
-func connectCmd(req connect.ConnectRequest) tea.Cmd {
+// connectCmd starts an embedded server (or reuses an existing one), dials it,
+// sends the initial message, reads the response.
+func connectCmd(existing *hosted.Server, req connect.ConnectRequest) tea.Cmd {
 	return func() tea.Msg {
-		silentLog := slog.New(slog.NewTextHandler(io.Discard, nil))
-		srv, err := hosted.Start(silentLog)
-		if err != nil {
-			return ConnErrorMsg{Err: fmt.Errorf("start server: %w", err)}
+		srv := existing
+		if srv == nil {
+			silentLog := slog.New(slog.NewTextHandler(io.Discard, nil))
+			var err error
+			srv, err = hosted.Start(silentLog)
+			if err != nil {
+				return ConnErrorMsg{Err: fmt.Errorf("start server: %w", err)}
+			}
 		}
 
 		addr := "ws://" + srv.Addr + "/ws"
 		client := net.New(addr)
 		if err := client.Dial(context.Background()); err != nil {
-			srv.Stop()
+			if existing == nil {
+				srv.Stop()
+			}
 			return ConnErrorMsg{Err: err}
 		}
 
@@ -168,17 +192,21 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 				createMsg.ScenarioID = "default"
 			}
 		}
-		err = client.Send(ctx, protocol.TypeCreateSession, createMsg)
-		if err != nil {
+		cleanup := func() {
 			client.Close()
-			srv.Stop()
+			if existing == nil {
+				srv.Stop()
+			}
+		}
+
+		if err := client.Send(ctx, protocol.TypeCreateSession, createMsg); err != nil {
+			cleanup()
 			return ConnErrorMsg{Err: err}
 		}
 
 		env, err := client.Recv(ctx)
 		if err != nil {
-			client.Close()
-			srv.Stop()
+			cleanup()
 			return ConnErrorMsg{Err: err}
 		}
 
@@ -187,8 +215,9 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 			var msg protocol.SessionCreatedMsg
 			json.Unmarshal(env.Payload, &msg)
 			return connectedResult{
-				client: client,
-				server: srv,
+				client:  client,
+				server:  srv,
+				ownsSrv: existing == nil,
 				info: SessionInfoMsg{
 					SessionCode:    msg.SessionCode,
 					ReconnectToken: msg.ReconnectToken,
@@ -207,12 +236,10 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 		case protocol.TypeError:
 			var errMsg protocol.ErrorMsg
 			json.Unmarshal(env.Payload, &errMsg)
-			client.Close()
-			srv.Stop()
+			cleanup()
 			return ConnErrorMsg{Err: fmt.Errorf("%s: %s", errMsg.Code, errMsg.Message)}
 		default:
-			client.Close()
-			srv.Stop()
+			cleanup()
 			return ConnErrorMsg{Err: fmt.Errorf("unexpected response: %s", env.Type)}
 		}
 	}
@@ -222,6 +249,7 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 type connectedResult struct {
 	client      *net.Client
 	server      *hosted.Server
+	ownsSrv     bool // true if we started the server and should stop it on disconnect
 	info        SessionInfoMsg
 	isHost      bool
 	displayName string

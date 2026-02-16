@@ -24,12 +24,13 @@ const (
 
 // MissionOption describes a selectable mission in the list.
 type MissionOption struct {
-	ID       string
-	Name     string
-	DepthM   float64
-	Order    int
-	Unlocked bool
-	Done     bool
+	ID        string
+	Name      string
+	DepthM    float64
+	Order     int
+	Unlocked  bool
+	Done      bool
+	BestGrade string // best grade achieved (A–F), or "" if never completed
 }
 
 // ConnectRequest is sent as a tea.Msg when the user confirms mission selection.
@@ -437,21 +438,21 @@ func (m Model) viewMissionList() string {
 		}
 
 		statusIcon := "[X]"
-		statusLabel := "LOCKED"
-		statusStyle := components.SubtleStyle
+		suffix := components.SubtleStyle.Render("LOCKED")
 		if mi.Done {
 			statusIcon = "[*]"
-			statusLabel = "COMPLETED"
-			statusStyle = components.SuccessStyle
+			if mi.BestGrade != "" {
+				suffix = components.SuccessStyle.Render(mi.BestGrade)
+			} else {
+				suffix = components.SuccessStyle.Render("DONE")
+			}
 		} else if mi.Unlocked {
 			statusIcon = "[ ]"
-			statusLabel = "UNLOCKED"
-			statusStyle = components.ActiveStyle
+			suffix = ""
 		}
 
 		line := fmt.Sprintf("%s%s %2d. %-20s %3.0fm  %s",
-			cursor, statusIcon, mi.Order, mi.Name, mi.DepthM,
-			statusStyle.Render(statusLabel))
+			cursor, statusIcon, mi.Order, mi.Name, mi.DepthM, suffix)
 		sb.WriteString(line + "\n")
 	}
 

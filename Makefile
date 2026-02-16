@@ -1,7 +1,6 @@
 .PHONY: build test clean
 
 build:
-	cd server && go build -o ../bin/server .
 	cd client && go build -o ../bin/client .
 
 test:
@@ -11,12 +10,6 @@ test:
 
 clean:
 	rm -rf bin/
-
-run-server:
-	cd server && go run . $(ARGS)
-
-run-client:
-	cd client && go run . $(ARGS)
 
 run:
 	cd client && go run . $(ARGS)

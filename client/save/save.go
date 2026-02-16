@@ -8,8 +8,9 @@ import (
 
 // SaveData persists player progress across sessions.
 type SaveData struct {
-	PlayerName string   `json:"player_name"`
-	Completed  []string `json:"completed"`
+	PlayerName string            `json:"player_name"`
+	Completed  []string          `json:"completed"`
+	BestGrades map[string]string `json:"best_grades,omitempty"` // mission ID → best grade (A–F)
 }
 
 func savePath() string {
@@ -57,4 +58,36 @@ func (s *SaveData) AddCompleted(missionID string) {
 		return
 	}
 	s.Completed = append(s.Completed, missionID)
+}
+
+// gradeRank returns a numeric rank where higher is better (A=4, F=0).
+func gradeRank(grade string) int {
+	switch grade {
+	case "A":
+		return 4
+	case "B":
+		return 3
+	case "C":
+		return 2
+	case "D":
+		return 1
+	default:
+		return 0
+	}
+}
+
+// SetBestGrade records a grade, keeping the best one per mission.
+func (s *SaveData) SetBestGrade(missionID, grade string) {
+	if s.BestGrades == nil {
+		s.BestGrades = make(map[string]string)
+	}
+	if prev, ok := s.BestGrades[missionID]; ok && gradeRank(prev) >= gradeRank(grade) {
+		return
+	}
+	s.BestGrades[missionID] = grade
+}
+
+// BestGrade returns the best grade for a mission, or "" if none.
+func (s *SaveData) BestGrade(missionID string) string {
+	return s.BestGrades[missionID]
 }

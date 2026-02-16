@@ -37,8 +37,13 @@ func NewMux(log *slog.Logger) *http.ServeMux {
 
 // Start binds on 127.0.0.1:0 (random port) and begins serving.
 func Start(log *slog.Logger) (*Server, error) {
+	return StartOn("127.0.0.1:0", log)
+}
+
+// StartOn binds on the given address and begins serving.
+func StartOn(addr string, log *slog.Logger) (*Server, error) {
 	mux := NewMux(log)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}

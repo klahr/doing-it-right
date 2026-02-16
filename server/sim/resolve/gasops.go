@@ -14,7 +14,7 @@ func ApplyGasOps(action protocol.Action, d *DiverData, turnMin float64) []protoc
 
 	// Gas switch
 	if action.Type == protocol.ActionSwitchGas {
-		if err := gas.ValidateSwitch(d.Cylinders, action.GasIndex, d.DepthM); err != nil {
+		if err := gas.ValidateSwitch(d.Cylinders, action.GasIndex); err != nil {
 			events = append(events, protocol.Event{
 				ID:          "gas_switch_failed",
 				Description: fmt.Sprintf("Gas switch failed: %v", err),

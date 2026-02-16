@@ -28,6 +28,7 @@ func (c *Client) Dial(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	ws.SetReadLimit(1 << 20) // 1 MiB — debrief with depth profiles can be large
 	c.mu.Lock()
 	c.ws = ws
 	c.mu.Unlock()
