@@ -85,6 +85,7 @@ type DivePlan struct {
 	BottomTimeM float64       `json:"bottom_time_min"`
 	GFLow       int           `json:"gf_low"`  // gradient factor low (0–100)
 	GFHigh      int           `json:"gf_high"` // gradient factor high (0–100)
+	Gear        GearPreset    `json:"gear"`
 	Cylinders   []CylinderState `json:"cylinders"`
 	Segments    []PlanSegment `json:"segments"`
 }

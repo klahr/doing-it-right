@@ -17,9 +17,10 @@ type Session struct {
 	Code    string
 	Phase   protocol.Phase
 	Players []*Player
-	Plan    *protocol.DivePlan
-	Scenario *protocol.Scenario
-	Tick    int
+	Plan      *protocol.DivePlan
+	Scenario  *protocol.Scenario
+	TimeScale int // simulation speed multiplier (1 = normal)
+	Tick      int
 
 	log *slog.Logger
 }

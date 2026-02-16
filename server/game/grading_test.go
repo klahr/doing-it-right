@@ -1,0 +1,105 @@
+package game
+
+import (
+	"testing"
+
+	"git.sr.ht/~klahr/doing-it-right/protocol"
+)
+
+func TestComputeGrade(t *testing.T) {
+	tests := []struct {
+		name  string
+		input GradeInput
+		want  string
+	}{
+		{
+			name: "perfect dive",
+			input: GradeInput{
+				AscentViolations: 0,
+				MaxPPO2:          1.3,
+				PeakCNSPct:       20,
+				PeakStressPct:    30,
+				GasConsumedL:     500,
+				AvgDepthM:        20,
+				RunTimeMin:       10,
+				MaxDepthM:        30,
+				PlanMaxDepthM:    30,
+				FinalStatus:      protocol.StatusSurfaced,
+			},
+			want: "A",
+		},
+		{
+			name: "dead diver always F",
+			input: GradeInput{
+				AscentViolations: 0,
+				MaxPPO2:          1.2,
+				PeakCNSPct:       10,
+				PeakStressPct:    10,
+				GasConsumedL:     100,
+				AvgDepthM:        20,
+				RunTimeMin:       5,
+				MaxDepthM:        30,
+				PlanMaxDepthM:    30,
+				FinalStatus:      protocol.StatusDead,
+			},
+			want: "F",
+		},
+		{
+			name: "missed target depth caps at D",
+			input: GradeInput{
+				AscentViolations: 0,
+				MaxPPO2:          1.2,
+				PeakCNSPct:       10,
+				PeakStressPct:    10,
+				GasConsumedL:     500,
+				AvgDepthM:        15,
+				RunTimeMin:       10,
+				MaxDepthM:        20,
+				PlanMaxDepthM:    30,
+				FinalStatus:      protocol.StatusSurfaced,
+			},
+			want: "D",
+		},
+		{
+			name: "many ascent violations drops to B",
+			input: GradeInput{
+				AscentViolations: 20,
+				MaxPPO2:          1.3,
+				PeakCNSPct:       20,
+				PeakStressPct:    30,
+				GasConsumedL:     500,
+				AvgDepthM:        20,
+				RunTimeMin:       10,
+				MaxDepthM:        30,
+				PlanMaxDepthM:    30,
+				FinalStatus:      protocol.StatusSurfaced,
+			},
+			want: "B",
+		},
+		{
+			name: "high PPO2 and CNS drops to C",
+			input: GradeInput{
+				AscentViolations: 5,
+				MaxPPO2:          1.7,
+				PeakCNSPct:       110,
+				PeakStressPct:    30,
+				GasConsumedL:     500,
+				AvgDepthM:        20,
+				RunTimeMin:       10,
+				MaxDepthM:        30,
+				PlanMaxDepthM:    30,
+				FinalStatus:      protocol.StatusSurfaced,
+			},
+			want: "C",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ComputeGrade(tt.input)
+			if got != tt.want {
+				t.Errorf("ComputeGrade() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

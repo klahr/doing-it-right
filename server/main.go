@@ -156,6 +156,11 @@ func handleCreate(ctx context.Context, conn *transport.Conn, env protocol.Envelo
 		sess.Scenario = defaultScenario()
 	}
 
+	// Time scale for testing (0 or 1 = normal)
+	if msg.TimeScale > 1 {
+		sess.TimeScale = msg.TimeScale
+	}
+
 	token, err := session.GenerateReconnectToken()
 	if err != nil {
 		conn.WriteError(ctx, "server_error", err.Error())

@@ -33,12 +33,9 @@ func New(sessionCode, playerID string, isHost bool, players []protocol.PlayerInf
 }
 
 func (m Model) Init() tea.Cmd {
-	// Auto-ready and auto-start for solo sessions
+	// Auto-ready for solo sessions; start happens after server confirms ready
 	if m.IsHost && len(m.Players) == 1 {
-		return tea.Batch(
-			func() tea.Msg { return ToggleReadyMsg{} },
-			func() tea.Msg { return StartGameMsg{} },
-		)
+		return func() tea.Msg { return ToggleReadyMsg{} }
 	}
 	return nil
 }
@@ -102,6 +99,16 @@ func (m *Model) SetReady(playerID string, ready bool) {
 			return
 		}
 	}
+}
+
+// AllReady returns true if all connected players are ready.
+func (m Model) AllReady() bool {
+	for _, p := range m.Players {
+		if !p.IsReady {
+			return false
+		}
+	}
+	return len(m.Players) > 0
 }
 
 // SetError sets an error to display.

@@ -67,8 +67,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case ServerMsg:
 		m = m.handleServerMsg(msg.Envelope)
+		// Auto-start solo lobby once server confirms ready
+		var extra tea.Cmd
+		if m.view == ViewLobby && m.isHost && len(m.lobby.Players) == 1 && m.lobby.AllReady() {
+			extra = m.sendStartGame()
+		}
 		// Keep listening
-		return m, listenCmd(m.client)
+		return m, tea.Batch(listenCmd(m.client), extra)
 	}
 
 	// Route to active view

@@ -137,23 +137,14 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 		}
 
 		ctx := context.Background()
-		var err error
-		switch req.Mode {
-		case connect.ModeCreate:
-			scenarioID := req.ScenarioID
-			if scenarioID == "" {
-				scenarioID = "default"
-			}
-			err = client.Send(ctx, protocol.TypeCreateSession, protocol.CreateSessionMsg{
-				DisplayName: req.DisplayName,
-				ScenarioID:  scenarioID,
-			})
-		case connect.ModeJoin:
-			err = client.Send(ctx, protocol.TypeJoinSession, protocol.JoinSessionMsg{
-				SessionCode: req.SessionCode,
-				DisplayName: req.DisplayName,
-			})
+		scenarioID := req.ScenarioID
+		if scenarioID == "" {
+			scenarioID = "default"
 		}
+		err := client.Send(ctx, protocol.TypeCreateSession, protocol.CreateSessionMsg{
+			DisplayName: req.DisplayName,
+			ScenarioID:  scenarioID,
+		})
 		if err != nil {
 			client.Close()
 			return ConnErrorMsg{Err: err}
@@ -184,22 +175,6 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 					Phase: protocol.PhaseLobby,
 				},
 				isHost:      true,
-				displayName: req.DisplayName,
-				serverAddr:  req.ServerAddr,
-			}
-		case protocol.TypeSessionJoined:
-			var msg protocol.SessionJoinedMsg
-			json.Unmarshal(env.Payload, &msg)
-			return connectedResult{
-				client: client,
-				info: SessionInfoMsg{
-					SessionCode:    msg.SessionCode,
-					ReconnectToken: msg.ReconnectToken,
-					PlayerID:       msg.PlayerID,
-					Players:        msg.Players,
-					Phase:          msg.Phase,
-				},
-				isHost:      false,
 				displayName: req.DisplayName,
 				serverAddr:  req.ServerAddr,
 			}

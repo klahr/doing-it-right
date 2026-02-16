@@ -37,6 +37,15 @@ type Model struct {
 	// Dive plan for the slate
 	plan *protocol.DivePlan
 
+	// Plan segment tracking (depth-based, not time-based)
+	activeSegment int // index into plan.Segments
+
+	// Safety stop tracking
+	safetyDepthM   float64 // target depth from plan's safety segment
+	safetyDurMin   float64 // planned duration in minutes
+	safetyTimeMin  float64 // accumulated time within zone
+	lastRunTimeMin float64 // previous tick's RunTimeMin for computing deltas
+
 	// Layout
 	width  int
 	height int
@@ -54,12 +63,98 @@ func (m *Model) SetPlayerID(id string) {
 // SetPlan sets the dive plan for rendering the slate.
 func (m *Model) SetPlan(plan protocol.DivePlan) {
 	m.plan = &plan
+	m.activeSegment = 0
+	// Extract safety stop parameters from plan
+	for _, seg := range plan.Segments {
+		if seg.Type == protocol.SegSafety {
+			m.safetyDepthM = seg.DepthM
+			m.safetyDurMin = seg.DurMin
+			break
+		}
+	}
 }
 
 // HandleTick processes a tick message from the server.
 func (m *Model) HandleTick(msg protocol.TickMsg) {
 	m.tick = msg.Tick
 	m.divers = msg.Divers
+
+	yours := m.yourState()
+	if yours == nil {
+		return
+	}
+
+	// Advance plan segment based on depth + direction
+	m.advanceSegment(yours)
+
+	// Accumulate safety stop time when ascending, in zone, and with nitrogen to offgas
+	if m.safetyDurMin > 0 {
+		delta := yours.RunTimeMin - m.lastRunTimeMin
+		inZone := math.Abs(yours.DepthM-m.safetyDepthM) <= 1.5
+		ascending := yours.RateMMin < -0.5
+		hasNitrogen := yours.TTSMin > 0
+		if delta > 0 && inZone && (ascending || m.safetyTimeMin > 0) && hasNitrogen {
+			m.safetyTimeMin += delta
+		}
+		m.lastRunTimeMin = yours.RunTimeMin
+	}
+}
+
+// advanceSegment moves the active segment forward when depth-based conditions are met.
+func (m *Model) advanceSegment(yours *protocol.DiverStateView) {
+	if m.plan == nil {
+		return
+	}
+	segs := m.plan.Segments
+
+	for m.activeSegment < len(segs) {
+		seg := segs[m.activeSegment]
+		switch seg.Type {
+		case protocol.SegDescent:
+			// Complete when diver reaches the target depth
+			if yours.DepthM >= seg.DepthM {
+				m.activeSegment++
+				continue
+			}
+			return
+		case protocol.SegBottom:
+			// Complete when diver has been at depth and is now ascending away
+			reachedBottom := yours.MaxDepthM >= seg.DepthM*0.9
+			leftBottom := yours.DepthM < seg.DepthM-0.5 && yours.RateMMin < -1.0
+			if reachedBottom && leftBottom {
+				m.activeSegment++
+				continue
+			}
+			return
+		case protocol.SegAscent:
+			// Complete when diver reaches or passes above the target depth
+			if yours.DepthM <= seg.DepthM {
+				m.activeSegment++
+				continue
+			}
+			return
+		case protocol.SegGas:
+			// Gas switches are instantaneous markers
+			m.activeSegment++
+			continue
+		case protocol.SegSafety, protocol.SegDeco:
+			// Complete when diver has clearly left the zone upward
+			if yours.DepthM < seg.DepthM-1.5 {
+				m.activeSegment++
+				continue
+			}
+			return
+		case protocol.SegSurface:
+			// Complete when surfaced
+			if yours.DepthM <= 0 {
+				m.activeSegment++
+				continue
+			}
+			return
+		default:
+			return
+		}
+	}
 }
 
 // yourState returns the local player's diver state, or nil.
@@ -209,8 +304,13 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 		velStr = fmt.Sprintf("v%.0f m/min", vel)
 		velStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
 	} else if vel < -0.5 {
-		velStr = fmt.Sprintf("^%.0f m/min", math.Abs(vel))
-		velStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("75"))
+		absVel := math.Abs(vel)
+		velStr = fmt.Sprintf("^%.0f m/min", absVel)
+		if absVel > 9 {
+			velStyle = components.ErrorStyle
+		} else {
+			velStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("75"))
+		}
 	}
 	sb.WriteString(fmt.Sprintf("  Velocity: %s\n", velStyle.Render(velStr)))
 
@@ -306,6 +406,31 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 	}
 	sb.WriteString("  Status: " + statusStr + "\n")
 
+	// Safety stop countdown — only show when ascending and there's nitrogen to offgas
+	ascending := s.RateMMin < -0.5
+	if m.safetyDurMin > 0 && s.DepthM > 0 && s.TTSMin > 0 {
+		inZone := math.Abs(s.DepthM-m.safetyDepthM) <= 1.5
+		remaining := m.safetyDurMin - m.safetyTimeMin
+		if remaining < 0 {
+			remaining = 0
+		}
+
+		if m.safetyTimeMin > 0 || (inZone && ascending) {
+			stopStyle := components.WarningStyle
+			stopLabel := "SAFETY STOP"
+			if remaining <= 0 {
+				stopStyle = components.SuccessStyle
+				stopLabel = "SAFETY STOP COMPLETE"
+			} else if !inZone {
+				stopStyle = components.ErrorStyle
+				stopLabel = "SAFETY STOP (out of zone!)"
+			}
+			secs := int(remaining * 60)
+			sb.WriteString(fmt.Sprintf("  %s %d:%02d\n",
+				stopStyle.Render(stopLabel), secs/60, secs%60))
+		}
+	}
+
 	// Controls help
 	sb.WriteString("\n" + components.SubtleStyle.Render("  k:inflate j:deflate left:stop g:gas !:abort 0/spc:stop"))
 
@@ -321,10 +446,7 @@ func (m Model) viewReference(s *protocol.DiverStateView, w, h int) string {
 	if m.plan == nil || len(m.plan.Segments) == 0 {
 		sb.WriteString(components.SubtleStyle.Render("  No plan loaded") + "\n")
 	} else {
-		activeIdx := -1
-		if s != nil {
-			activeIdx = m.findActiveSegment(s)
-		}
+		activeIdx := m.activeSegment
 
 		sb.WriteString(components.SubtleStyle.Render("  Type  Depth  Time  Gas") + "\n")
 		sb.WriteString(components.SubtleStyle.Render("  " + strings.Repeat("─", w-4)) + "\n")
@@ -438,30 +560,6 @@ func (m Model) viewReference(s *protocol.DiverStateView, w, h int) string {
 	return lipgloss.NewStyle().Width(w).Height(h).Render(sb.String())
 }
 
-// findActiveSegment determines which plan segment is currently active.
-func (m Model) findActiveSegment(yours *protocol.DiverStateView) int {
-	if m.plan == nil || len(m.plan.Segments) == 0 {
-		return -1
-	}
-
-	runtime := yours.RunTimeMin
-
-	cumTime := 0.0
-	for i, seg := range m.plan.Segments {
-		cumTime += seg.DurMin
-		if runtime < cumTime {
-			return i
-		}
-		if seg.DurMin == 0 && i+1 < len(m.plan.Segments) {
-			continue
-		}
-	}
-
-	if yours.DepthM <= 0 {
-		return len(m.plan.Segments) - 1
-	}
-	return len(m.plan.Segments) - 1
-}
 
 func segTypeLabel(t protocol.SegmentType) string {
 	switch t {

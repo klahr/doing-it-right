@@ -21,7 +21,7 @@ type diveState struct {
 // initDive creates the engine and starts the autonomous ticker goroutine.
 func (h *Handler) initDive(ctx context.Context, sess *session.Session) {
 	players := sess.PlayerInfos()
-	engine := sim.NewEngine(sess.Plan, sess.Scenario, players)
+	engine := sim.NewEngine(sess.Plan, sess.Scenario, sess.TimeScale, players)
 
 	tickCtx, cancel := context.WithCancel(ctx)
 
@@ -37,10 +37,13 @@ func (h *Handler) initDive(ctx context.Context, sess *session.Session) {
 	go h.runTicker(tickCtx, sess, state)
 }
 
-// runTicker ticks the simulation every second and broadcasts state.
+// runTicker ticks the simulation and broadcasts state.
+// With TimeScale > 1, multiple sim ticks run per real tick for faster-than-realtime.
 func (h *Handler) runTicker(ctx context.Context, sess *session.Session, state *diveState) {
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
+
+	timeScale := state.engine.TimeScale
 
 	for {
 		select {
@@ -48,15 +51,20 @@ func (h *Handler) runTicker(ctx context.Context, sess *session.Session, state *d
 			return
 		case <-ticker.C:
 			state.mu.Lock()
-			tickMsg := state.engine.ResolveTick()
-			complete := state.engine.IsComplete()
+			var tickMsg protocol.TickMsg
+			complete := false
 			var reason string
-			if complete {
-				reason = state.engine.CompletionReason()
+			for range timeScale {
+				tickMsg = state.engine.ResolveTick()
+				complete = state.engine.IsComplete()
+				if complete {
+					reason = state.engine.CompletionReason()
+					break
+				}
 			}
 			state.mu.Unlock()
 
-			// Broadcast tick to all players
+			// Broadcast only the last tick to all players
 			sess.Broadcast(ctx, protocol.TypeTick, tickMsg)
 
 			if complete {
@@ -158,7 +166,7 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 			MaxAscentMMin:    d.MaxAscentMMin,
 			MaxDescentMMin:   d.MaxDescentMMin,
 			AscentViolations: d.AscentViolations,
-			DepthProfile:     d.Profile,
+			DepthProfile:     downsampleProfile(d.Profile, 200),
 			FinalStatus:      d.Status,
 		})
 	}
@@ -172,9 +180,9 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 		}
 	}
 
-	// Check mission completion and compute scores
+	// Check mission completion
 	if sess.Scenario != nil && sess.Scenario.TargetDepthM > 0 {
-		for i, d := range divers {
+		for _, d := range divers {
 			completed := d.MaxDepthM >= sess.Scenario.TargetDepthM && d.FinalStatus == protocol.StatusSurfaced
 			sess.Broadcast(ctx, protocol.TypeMissionComplete, protocol.MissionCompleteMsg{
 				Result: protocol.MissionResult{
@@ -184,47 +192,66 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 					Completed:    completed,
 				},
 			})
-
-			// Compute score
-			score := 0
-			if d.FinalStatus != protocol.StatusDead && completed {
-				score = 100
-				score -= d.AscentViolations // -1 per fast ascent tick
-				if d.MaxPPO2 > 1.6 {
-					score -= 10
-				}
-				if d.PeakCNSPct > 80 {
-					score -= 10
-				}
-				if d.PeakStressPct > 60 {
-					score -= 5
-				}
-				if score < 0 {
-					score = 0
-				}
-			}
-			divers[i].Score = score
 		}
 	}
 
-	// For single-player, set top-level score from first diver
-	debriefScore := 0
+	// Compute grades
+	planMaxDepth := 0.0
+	if sess.Plan != nil {
+		planMaxDepth = sess.Plan.MaxDepthM
+	}
+	for i, d := range divers {
+		divers[i].Grade = ComputeGrade(GradeInput{
+			AscentViolations: d.AscentViolations,
+			MaxPPO2:          d.MaxPPO2,
+			PeakCNSPct:       d.PeakCNSPct,
+			PeakStressPct:    d.PeakStressPct,
+			GasConsumedL:     d.GasConsumedL,
+			AvgDepthM:        d.AvgDepthM,
+			RunTimeMin:       d.RunTimeMin,
+			MaxDepthM:        d.MaxDepthM,
+			PlanMaxDepthM:    planMaxDepth,
+			FinalStatus:      d.FinalStatus,
+		})
+	}
+
+	// For single-player, set top-level grade from first diver
+	debriefGrade := "F"
 	if len(divers) > 0 {
-		debriefScore = divers[0].Score
+		debriefGrade = divers[0].Grade
 	}
 
 	sess.Broadcast(ctx, protocol.TypeDebrief, protocol.DebriefMsg{
 		Divers:  divers,
 		Outcome: outcome,
 		Summary: "Dive complete.",
-		Score:   debriefScore,
+		Grade:   debriefGrade,
 	})
 
-	// Clean up and transition to debrief
+	// Transition to debrief, then clean up the ticker
+	sess.SetPhase(ctx, protocol.PhaseDebrief)
+
 	state.cancel()
 	h.mu.Lock()
 	delete(h.dives, sess.Code)
 	h.mu.Unlock()
+}
 
-	sess.SetPhase(ctx, protocol.PhaseDebrief)
+// downsampleProfile reduces a depth profile to at most maxPoints entries
+// by sampling evenly across the original. Always keeps first and last points.
+func downsampleProfile(profile []protocol.DepthRecord, maxPoints int) []protocol.DepthRecord {
+	n := len(profile)
+	if n <= maxPoints {
+		return profile
+	}
+
+	result := make([]protocol.DepthRecord, maxPoints)
+	result[0] = profile[0]
+	result[maxPoints-1] = profile[n-1]
+
+	for i := 1; i < maxPoints-1; i++ {
+		idx := i * (n - 1) / (maxPoints - 1)
+		result[i] = profile[idx]
+	}
+	return result
 }

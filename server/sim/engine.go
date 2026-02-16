@@ -40,10 +40,11 @@ type DiverState struct {
 
 // Engine manages the simulation state for all divers.
 type Engine struct {
-	Divers  []*DiverState
-	Site    *environment.Site
-	Tick    int
-	TurnMin float64 // duration of one tick in minutes
+	Divers    []*DiverState
+	Site      *environment.Site
+	Tick      int
+	TurnMin   float64 // duration of one tick in minutes
+	TimeScale int     // speed multiplier (1 = normal); ticker runs N times faster
 
 	mu         sync.Mutex
 	wingInputs map[string]float64          // current wing input per player (-1, 0, +1)
@@ -51,7 +52,7 @@ type Engine struct {
 }
 
 // NewEngine creates a new sim engine from a plan and player list.
-func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, players []protocol.PlayerInfo) *Engine {
+func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, timeScale int, players []protocol.PlayerInfo) *Engine {
 	site := environment.NewSite(scenario)
 
 	turnMin := 0.05 / 60.0 // 1 tick = 0.05 seconds of sim time (50ms)
@@ -77,7 +78,7 @@ func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, players []p
 			ActiveGas:   0,
 			DecoModel:   deco.NewModel(gfLow, gfHigh),
 			Physio:      physiology.NewState(),
-			Buoyancy:    buoyancy.NewModel(),
+			Buoyancy:    makeBuoyancyModel(plan),
 			Status:      protocol.StatusOK,
 		}
 		divers[i] = ds
@@ -89,11 +90,17 @@ func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, players []p
 		wingInputs[p.ID] = 0
 	}
 
+	ts := timeScale
+	if ts < 1 {
+		ts = 1
+	}
+
 	return &Engine{
 		Divers:     divers,
 		Site:       site,
 		Tick:       0,
 		TurnMin:    turnMin,
+		TimeScale:  ts,
 		wingInputs: wingInputs,
 		commands:   commands,
 	}
@@ -130,6 +137,13 @@ func makeCylinders(plan *protocol.DivePlan, scenario *protocol.Scenario) []gas.C
 	return cyls
 }
 
+func makeBuoyancyModel(plan *protocol.DivePlan) *buoyancy.Model {
+	if plan != nil && plan.Gear.ID != "" {
+		return buoyancy.NewModelWithGear(plan.Gear)
+	}
+	return buoyancy.NewModelWithGear(protocol.DefaultGearPreset())
+}
+
 // SetWingInput updates the current wing input for a player.
 func (e *Engine) SetWingInput(playerID string, input float64) {
 	e.mu.Lock()
@@ -144,8 +158,15 @@ func (e *Engine) QueueCommand(playerID string, action protocol.Action) {
 	e.commands[playerID] = append(e.commands[playerID], action)
 }
 
-// ResolveTick processes one tick of simulation and returns a TickMsg.
-func (e *Engine) ResolveTick() protocol.TickMsg {
+// StepResult holds per-tick events and narration (without the expensive view).
+type StepResult struct {
+	Events    []protocol.TickDiverEvents
+	Narration string
+}
+
+// Step processes one tick of simulation without computing client views.
+// Use this for high-speed testing; call AllDiverViews() separately when needed.
+func (e *Engine) Step() StepResult {
 	e.Tick++
 
 	// Snapshot inputs under lock
@@ -279,11 +300,20 @@ func (e *Engine) ResolveTick() protocol.TickMsg {
 		}
 	}
 
+	return StepResult{
+		Events:    tickEvents,
+		Narration: narration,
+	}
+}
+
+// ResolveTick processes one tick of simulation and returns a TickMsg with full views.
+func (e *Engine) ResolveTick() protocol.TickMsg {
+	result := e.Step()
 	return protocol.TickMsg{
 		Tick:      e.Tick,
 		Divers:    e.AllDiverViews(),
-		Events:    tickEvents,
-		Narration: narration,
+		Events:    result.Events,
+		Narration: result.Narration,
 	}
 }
 
@@ -375,7 +405,7 @@ func (d *DiverState) View(site *environment.Site) protocol.DiverStateView {
 		Workload:     d.Physio.Workload,
 		RateMMin:     d.RateMMin,
 		WingGasL:     d.Buoyancy.WingGasL,
-		WingCapL:     buoyancy.WingCapL,
+		WingCapL:     d.Buoyancy.Gear.WingCapL,
 		BuoyancyKg:   d.Buoyancy.NetBuoyancyKg(d.DepthM),
 		Status:       d.Status,
 		RunTimeMin:   d.RunTimeMin,

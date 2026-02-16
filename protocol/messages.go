@@ -13,6 +13,7 @@ type Envelope struct {
 type CreateSessionMsg struct {
 	DisplayName string `json:"display_name"`
 	ScenarioID  string `json:"scenario_id"`
+	TimeScale   int    `json:"time_scale,omitempty"` // simulation speed multiplier (0 or 1 = normal)
 }
 
 type JoinSessionMsg struct {
@@ -149,7 +150,7 @@ type DiverDebrief struct {
 	MaxAscentMMin    float64        `json:"max_ascent_mmin"`
 	MaxDescentMMin   float64        `json:"max_descent_mmin"`
 	AscentViolations int            `json:"ascent_violations"`
-	Score            int            `json:"score"`
+	Grade            string         `json:"grade"`
 	DepthProfile     []DepthRecord  `json:"depth_profile"`
 	FinalStatus      DiverStatus    `json:"final_status"`
 }
@@ -158,7 +159,7 @@ type DebriefMsg struct {
 	Divers  []DiverDebrief `json:"divers"`
 	Outcome string         `json:"outcome"` // "success", "partial", "failure"
 	Summary string         `json:"summary"`
-	Score   int            `json:"score"`
+	Grade   string         `json:"grade"`
 }
 
 type ErrorMsg struct {

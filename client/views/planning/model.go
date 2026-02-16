@@ -16,9 +16,11 @@ type Focus int
 
 const (
 	FocusPlan Focus = iota
+	FocusGear
 	FocusSlate
 	FocusGas
 	FocusTeam
+	focusCount
 )
 
 // Field tracks which specific field is selected within the plan section.
@@ -49,14 +51,16 @@ type Model struct {
 	Plan     protocol.DivePlan
 	Players  []protocol.PlayerInfo
 
-	focus      Focus
-	field      Field
-	gasCursor  int
-	slateCursor int
-	slateCol   int // 0=depth, 1=time, 2=gas
-	err        string
-	width      int
-	height     int
+	focus         Focus
+	field         Field
+	gearCursor    int
+	availableGear []protocol.GearPreset
+	gasCursor     int
+	slateCursor   int
+	slateCol      int // 0=depth, 1=time, 2=gas
+	err           string
+	width         int
+	height        int
 }
 
 func New() Model {
@@ -91,7 +95,17 @@ func (m *Model) Init(playerID string, isHost bool, scenario *protocol.Scenario, 
 		if len(scenario.AvailableCylinders) > 0 {
 			m.Plan.Cylinders = scenario.AvailableCylinders
 		}
+		if len(scenario.AvailableGear) > 0 {
+			m.availableGear = scenario.AvailableGear
+		}
 	}
+
+	// Default gear
+	if len(m.availableGear) == 0 {
+		m.availableGear = []protocol.GearPreset{protocol.DefaultGearPreset()}
+	}
+	m.gearCursor = 0
+	m.Plan.Gear = m.availableGear[0]
 
 	// Ensure at least one default cylinder
 	if len(m.Plan.Cylinders) == 0 {
@@ -125,11 +139,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m, tea.Quit
 
 	case "tab":
-		m.focus = (m.focus + 1) % 4
+		m.focus = (m.focus + 1) % focusCount
 		return m, nil
 
 	case "shift+tab":
-		m.focus = (m.focus + 3) % 4
+		m.focus = (m.focus + focusCount - 1) % focusCount
 		return m, nil
 
 	case "up", "k":
@@ -170,6 +184,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		switch m.focus {
 		case FocusPlan:
 			return m.adjustField(1)
+		case FocusGear:
+			return m.cycleGear(1)
 		case FocusSlate:
 			if m.slateCol < 2 {
 				m.slateCol++
@@ -184,6 +200,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		switch m.focus {
 		case FocusPlan:
 			return m.adjustField(-1)
+		case FocusGear:
+			return m.cycleGear(-1)
 		case FocusSlate:
 			if m.slateCol > 0 {
 				m.slateCol--
@@ -198,6 +216,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		switch m.focus {
 		case FocusPlan:
 			return m.adjustField(1)
+		case FocusGear:
+			return m.cycleGear(1)
 		case FocusSlate:
 			return m.adjustSlateField(1)
 		case FocusGas:
@@ -209,6 +229,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		switch m.focus {
 		case FocusPlan:
 			return m.adjustField(-1)
+		case FocusGear:
+			return m.cycleGear(-1)
 		case FocusSlate:
 			return m.adjustSlateField(-1)
 		case FocusGas:
@@ -292,6 +314,17 @@ func (m Model) adjustField(dir int) (Model, tea.Cmd) {
 	return m, func() tea.Msg {
 		return SendPlanMsg{Plan: plan}
 	}
+}
+
+func (m Model) cycleGear(dir int) (Model, tea.Cmd) {
+	n := len(m.availableGear)
+	if n <= 1 {
+		return m, nil
+	}
+	m.gearCursor = (m.gearCursor + dir + n) % n
+	m.Plan.Gear = m.availableGear[m.gearCursor]
+	plan := m.Plan
+	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 }
 
 // findPresetIndex returns the GasPresets index matching a cylinder's label, or -1.
@@ -542,6 +575,27 @@ func (m Model) viewPlan(width int) string {
 		sb.WriteString(fmt.Sprintf("  %s%s %s\n", cursor, label, style.Render(f.value)))
 	}
 
+	// Gear selection
+	sb.WriteString("\n")
+	gearTitle := "Gear"
+	if m.focus == FocusGear {
+		gearTitle = components.ActiveStyle.Render(gearTitle)
+	} else {
+		gearTitle = components.TitleStyle.Render(gearTitle)
+	}
+	sb.WriteString(gearTitle + "\n")
+
+	gear := m.Plan.Gear
+	gearStyle := lipgloss.NewStyle()
+	if m.focus == FocusGear {
+		gearStyle = components.ActiveStyle
+	}
+	sb.WriteString(fmt.Sprintf("  %s  %s  Wing: %.0fL  Weight: %.0fkg\n",
+		gearStyle.Render(gear.Label), gear.SuitType, gear.WingCapL, gear.OverweightKg))
+	if m.focus == FocusGear && len(m.availableGear) > 1 {
+		sb.WriteString(components.SubtleStyle.Render("  ←→: cycle gear") + "\n")
+	}
+
 	// Segment table (editable dive slate)
 	sb.WriteString("\n")
 	slateTitle := "Dive Slate"
@@ -711,6 +765,8 @@ func (m Model) viewControls() string {
 	switch m.focus {
 	case FocusPlan:
 		parts = append(parts, "↑↓: field  ←→: adjust")
+	case FocusGear:
+		parts = append(parts, "←→: cycle gear")
 	case FocusSlate:
 		parts = append(parts, "↑↓: row  ←→: col  +/-: adjust  a: add  x: remove")
 	case FocusGas:

@@ -12,13 +12,12 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/client/save"
 )
 
-// Mode tracks whether user is creating or joining.
+// Mode tracks which screen the connect view is showing.
 type Mode int
 
 const (
-	ModeMenu Mode = iota
-	ModeCreate
-	ModeJoin
+	ModeIntro Mode = iota
+	ModeSelect
 )
 
 // MissionOption describes a selectable mission in the list.
@@ -31,28 +30,25 @@ type MissionOption struct {
 	Done     bool
 }
 
-// ConnectRequest is sent as a tea.Msg when the user confirms.
+// ConnectRequest is sent as a tea.Msg when the user confirms mission selection.
 type ConnectRequest struct {
 	ServerAddr  string
 	DisplayName string
-	Mode        Mode
-	SessionCode string // only for ModeJoin
-	ScenarioID  string // only for ModeCreate
+	ScenarioID  string
 }
 
 // Model is the connect screen model.
 type Model struct {
-	serverInput  textinput.Model
-	nameInput    textinput.Model
-	codeInput    textinput.Model
-	mode         Mode
-	focusIndex   int
-	missions     []MissionOption
+	serverInput   textinput.Model
+	nameInput     textinput.Model
+	mode          Mode
+	focusIndex    int
+	missions      []MissionOption
 	missionCursor int
-	err          string
-	connecting   bool
-	width        int
-	height       int
+	err           string
+	connecting    bool
+	width         int
+	height        int
 }
 
 // New creates a new connect view model.
@@ -67,16 +63,10 @@ func New() Model {
 	ni.CharLimit = 32
 	ni.Width = 40
 
-	ci := textinput.New()
-	ci.Placeholder = "ABC123"
-	ci.CharLimit = 6
-	ci.Width = 10
-
 	return Model{
 		serverInput: si,
 		nameInput:   ni,
-		codeInput:   ci,
-		mode:        ModeMenu,
+		mode:        ModeIntro,
 		focusIndex:  0,
 	}
 }
@@ -127,24 +117,24 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		case "ctrl+c":
 			return m, tea.Quit
 		case "esc":
-			if m.mode != ModeMenu {
-				m.mode = ModeMenu
+			if m.mode == ModeSelect {
+				m.mode = ModeIntro
 				m.focusIndex = 0
 				return m, nil
 			}
 		case "tab", "shift+tab":
-			if m.mode != ModeMenu {
+			if m.mode == ModeSelect {
 				return m.cycleFocus(msg.String() == "shift+tab"), nil
 			}
 		case "up", "k":
-			if m.mode == ModeCreate && m.focusIndex == 2 {
+			if m.mode == ModeSelect && m.focusIndex == 2 {
 				if m.missionCursor > 0 {
 					m.missionCursor--
 				}
 				return m, nil
 			}
 		case "down", "j":
-			if m.mode == ModeCreate && m.focusIndex == 2 {
+			if m.mode == ModeSelect && m.focusIndex == 2 {
 				if m.missionCursor < len(m.missions)-1 {
 					m.missionCursor++
 				}
@@ -154,46 +144,21 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m.handleEnter()
 		}
 
-		// Menu-only key handling
-		if m.mode == ModeMenu {
-			switch msg.String() {
-			case "1":
-				m.mode = ModeCreate
-				m.focusIndex = 0
-				m.updateFocus()
-				return m, nil
-			case "2":
-				m.mode = ModeJoin
-				m.focusIndex = 0
-				m.updateFocus()
-				return m, nil
-			}
+		if m.mode == ModeIntro {
 			return m, nil
 		}
 	}
 
 	// Update focused input
-	if m.mode == ModeMenu || m.connecting {
+	if m.mode == ModeIntro || m.connecting {
 		return m, nil
 	}
 	var cmd tea.Cmd
-	switch m.mode {
-	case ModeCreate:
-		switch m.focusIndex {
-		case 0:
-			m.serverInput, cmd = m.serverInput.Update(msg)
-		case 1:
-			m.nameInput, cmd = m.nameInput.Update(msg)
-		}
-	case ModeJoin:
-		switch m.focusIndex {
-		case 0:
-			m.serverInput, cmd = m.serverInput.Update(msg)
-		case 1:
-			m.nameInput, cmd = m.nameInput.Update(msg)
-		case 2:
-			m.codeInput, cmd = m.codeInput.Update(msg)
-		}
+	switch m.focusIndex {
+	case 0:
+		m.serverInput, cmd = m.serverInput.Update(msg)
+	case 1:
+		m.nameInput, cmd = m.nameInput.Update(msg)
 	}
 	return m, cmd
 }
@@ -218,30 +183,20 @@ func (m *Model) cycleFocus(reverse bool) Model {
 func (m *Model) updateFocus() {
 	m.serverInput.Blur()
 	m.nameInput.Blur()
-	m.codeInput.Blur()
 
-	switch m.mode {
-	case ModeCreate:
-		switch m.focusIndex {
-		case 0:
-			m.serverInput.Focus()
-		case 1:
-			m.nameInput.Focus()
-		}
-	case ModeJoin:
-		switch m.focusIndex {
-		case 0:
-			m.serverInput.Focus()
-		case 1:
-			m.nameInput.Focus()
-		case 2:
-			m.codeInput.Focus()
-		}
+	switch m.focusIndex {
+	case 0:
+		m.serverInput.Focus()
+	case 1:
+		m.nameInput.Focus()
 	}
 }
 
 func (m Model) handleEnter() (Model, tea.Cmd) {
-	if m.mode == ModeMenu {
+	if m.mode == ModeIntro {
+		m.mode = ModeSelect
+		m.focusIndex = 0
+		m.updateFocus()
 		return m, nil
 	}
 
@@ -256,53 +211,52 @@ func (m Model) handleEnter() (Model, tea.Cmd) {
 	}
 
 	scenarioID := ""
-	if m.mode == ModeCreate {
-		if len(m.missions) > 0 {
-			mi := m.missions[m.missionCursor]
-			if !mi.Unlocked {
-				m.err = "That mission is locked"
-				return m, nil
-			}
-			scenarioID = mi.ID
+	if len(m.missions) > 0 {
+		mi := m.missions[m.missionCursor]
+		if !mi.Unlocked {
+			m.err = "That mission is locked"
+			return m, nil
 		}
+		scenarioID = mi.ID
 	}
 
 	req := ConnectRequest{
 		ServerAddr:  addr,
 		DisplayName: name,
-		Mode:        m.mode,
 		ScenarioID:  scenarioID,
-	}
-
-	if m.mode == ModeJoin {
-		code := strings.TrimSpace(strings.ToUpper(m.codeInput.Value()))
-		if code == "" {
-			m.err = "Session code is required"
-			return m, nil
-		}
-		req.SessionCode = code
 	}
 
 	m.connecting = true
 	return m, func() tea.Msg { return req }
 }
 
-func (m Model) View() string {
-	title := components.TitleStyle.Render("Doing It Right")
-	subtitle := components.SubtleStyle.Render("Technical diving simulator")
+var asciiTitle = lipgloss.NewStyle().Foreground(lipgloss.Color("62")).Bold(true).Render(`
+    ____  ____  _____   ________   __________
+   / __ \/ __ \/  _/ | / / ____/  /  _/_  __/
+  / / / / / / // //  |/ / / __    / /  / /
+ / /_/ / /_/ // // /|  / /_/ /  _/ /  / /
+/_____/\____/___/_/ |_/\____/  /___/ /_/
 
+       ____  __________  __  __________
+      / __ \/  _/ ____/ / / / /_  __/ /
+     / /_/ // // / __  / /_/ / / / / /
+    / _, _// // /_/ / / __  / / / /_/
+   /_/ |_/___/\____/ /_/ /_/ /_/ (_)`)
+
+func (m Model) View() string {
 	var content string
 
 	switch m.mode {
-	case ModeMenu:
+	case ModeIntro:
 		content = fmt.Sprintf(
-			"%s\n%s\n\n%s\n%s\n\n%s",
-			title, subtitle,
-			lipgloss.NewStyle().Bold(true).Render("  1) Start Mission"),
-			lipgloss.NewStyle().Bold(true).Render("  2) Join Session"),
-			components.SubtleStyle.Render("  Press 1 or 2 to choose, ctrl+c to quit"),
+			"%s\n\n%s\n\n%s",
+			asciiTitle,
+			components.SubtleStyle.Render("  Technical diving simulator"),
+			components.SubtleStyle.Render("  Press enter to start, ctrl+c to quit"),
 		)
-	case ModeCreate:
+	case ModeSelect:
+		title := components.TitleStyle.Render("Doing It Right")
+		subtitle := components.SubtleStyle.Render("Technical diving simulator")
 		missionList := m.viewMissionList()
 		content = fmt.Sprintf(
 			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
@@ -312,16 +266,6 @@ func (m Model) View() string {
 			"Name:", m.nameInput.View(),
 			"Mission:", missionList,
 			components.SubtleStyle.Render("enter: start  tab: next field  up/down: mission  esc: back"),
-		)
-	case ModeJoin:
-		content = fmt.Sprintf(
-			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
-			title, subtitle,
-			lipgloss.NewStyle().Bold(true).Render("Join Existing Session"),
-			"Server:", m.serverInput.View(),
-			"Name:", m.nameInput.View(),
-			"Session Code:", m.codeInput.View(),
-			components.SubtleStyle.Render("enter: connect  tab: next field  esc: back"),
 		)
 	}
 

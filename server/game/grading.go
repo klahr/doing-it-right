@@ -1,0 +1,137 @@
+package game
+
+import (
+	"math"
+
+	"git.sr.ht/~klahr/doing-it-right/protocol"
+	"git.sr.ht/~klahr/doing-it-right/server/sim/gas"
+)
+
+// GradeInput holds the metrics needed to compute a dive grade.
+type GradeInput struct {
+	AscentViolations int
+	MaxPPO2          float64
+	PeakCNSPct       float64
+	PeakStressPct    float64
+	GasConsumedL     float64
+	AvgDepthM        float64
+	RunTimeMin       float64
+	MaxDepthM        float64
+	PlanMaxDepthM    float64
+	FinalStatus      protocol.DiverStatus
+}
+
+// ComputeGrade returns a letter grade "A" through "F" for a dive.
+func ComputeGrade(in GradeInput) string {
+	if in.FinalStatus == protocol.StatusDead {
+		return "F"
+	}
+
+	points := 100
+
+	// Ascent rate: -1 per violation tick, capped at -25
+	ascentPenalty := in.AscentViolations
+	if ascentPenalty > 25 {
+		ascentPenalty = 25
+	}
+	points -= ascentPenalty
+
+	// PPO2
+	if in.MaxPPO2 > 1.6 {
+		points -= 15
+	} else if in.MaxPPO2 > 1.4 {
+		points -= 5
+	}
+
+	// CNS
+	if in.PeakCNSPct > 100 {
+		points -= 15
+	} else if in.PeakCNSPct > 80 {
+		points -= 10
+	} else if in.PeakCNSPct > 60 {
+		points -= 5
+	}
+
+	// Stress
+	if in.PeakStressPct > 80 {
+		points -= 10
+	} else if in.PeakStressPct > 60 {
+		points -= 5
+	}
+
+	// Gas efficiency: ratio of actual vs ideal consumption
+	if in.RunTimeMin > 0 && in.AvgDepthM >= 0 {
+		idealGas := gas.DefaultSAC * gas.Pamb(in.AvgDepthM) * in.RunTimeMin
+		if idealGas > 0 {
+			ratio := in.GasConsumedL / idealGas
+			if ratio > 2.0 {
+				points -= 15
+			} else if ratio > 1.5 {
+				points -= 10
+			} else if ratio > 1.2 {
+				points -= 5
+			}
+		}
+	}
+
+	// Depth accuracy: % error from plan MaxDepthM
+	didntReachTarget := false
+	if in.PlanMaxDepthM > 0 {
+		pctError := math.Abs(in.MaxDepthM-in.PlanMaxDepthM) / in.PlanMaxDepthM * 100
+		if pctError > 20 {
+			points -= 20
+		} else if pctError > 10 {
+			points -= 10
+		} else if pctError > 5 {
+			points -= 5
+		}
+
+		if in.MaxDepthM < in.PlanMaxDepthM {
+			didntReachTarget = true
+		}
+	}
+
+	if points < 0 {
+		points = 0
+	}
+
+	grade := pointsToGrade(points)
+
+	// Hard override: didn't reach target depth → cap at D
+	if didntReachTarget && gradeRank(grade) > gradeRank("D") {
+		grade = "D"
+	}
+
+	return grade
+}
+
+func pointsToGrade(points int) string {
+	switch {
+	case points >= 90:
+		return "A"
+	case points >= 75:
+		return "B"
+	case points >= 60:
+		return "C"
+	case points >= 40:
+		return "D"
+	default:
+		return "F"
+	}
+}
+
+// gradeRank returns a numeric rank where lower is worse (F=0, D=1, C=2, B=3, A=4).
+func gradeRank(grade string) int {
+	switch grade {
+	case "A":
+		return 4
+	case "B":
+		return 3
+	case "C":
+		return 2
+	case "D":
+		return 1
+	default:
+		return 0
+	}
+}

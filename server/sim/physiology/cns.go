@@ -43,12 +43,16 @@ func CNSRate(ppo2 float64) float64 {
 			return 100.0 / limitMin
 		}
 	}
-	// Above table max — use the last entry's rate
+	// Above table max (PPO2 > 1.6): extrapolate aggressively.
+	// At PPO2 1.6 the limit is 45 min. Above that, halve the limit
+	// for every 0.2 PPO2 increase — seizure comes fast at extreme PPO2.
 	last := cnsTable[len(cnsTable)-1]
-	if last.limitMin <= 0 {
-		return 100
+	excess := (ppo2 - last.ppo2) / 0.2
+	limitMin := last.limitMin / (1.0 + excess)
+	if limitMin < 1 {
+		limitMin = 1
 	}
-	return 100.0 / last.limitMin
+	return 100.0 / limitMin
 }
 
 // UpdateCNS accumulates CNS for the given time at the given PPO2.

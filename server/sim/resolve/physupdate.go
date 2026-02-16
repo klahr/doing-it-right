@@ -29,9 +29,30 @@ func ApplyPhysiology(action protocol.Action, d *DiverData, ctx *TurnContext) []p
 		d.Physio.AddStress(10)
 	}
 
-	// CNS
+	// Oxygen toxicity
 	ppo2 := gas.PPO2(mix.FO2, d.DepthM)
 	d.Physio.UpdateCNS(ppo2, ctx.TurnMin)
+
+	// PPO2 >= 2.0 is immediately lethal (seizure underwater = drowning)
+	if ppo2 >= 2.0 {
+		events = append(events, protocol.Event{
+			ID:          "ppo2_seizure",
+			Description: "Oxygen toxicity seizure — you have drowned.",
+			Severity:    protocol.SeverityCritical,
+		})
+		d.Status = protocol.StatusDead
+		return events
+	}
+	// CNS >= 150% is also fatal even at lower PPO2
+	if d.Physio.CNSPct >= 150 {
+		events = append(events, protocol.Event{
+			ID:          "cns_seizure",
+			Description: "CNS oxygen toxicity seizure — you have drowned.",
+			Severity:    protocol.SeverityCritical,
+		})
+		d.Status = protocol.StatusDead
+		return events
+	}
 	if d.Physio.CNSPct >= 100 {
 		events = append(events, protocol.Event{
 			ID:          "cns_danger",

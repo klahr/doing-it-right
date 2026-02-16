@@ -88,14 +88,14 @@ func (m Model) View() string {
 		}
 	}
 
-	// Score
-	scoreStyle := components.SuccessStyle
-	if d.Score < 50 {
-		scoreStyle = components.ErrorStyle
-	} else if d.Score < 80 {
-		scoreStyle = components.WarningStyle
+	// Grade
+	gradeStyle := components.SuccessStyle
+	if d.Grade == "D" || d.Grade == "F" {
+		gradeStyle = components.ErrorStyle
+	} else if d.Grade == "C" {
+		gradeStyle = components.WarningStyle
 	}
-	sb.WriteString(fmt.Sprintf("  Score: %s\n\n", scoreStyle.Render(fmt.Sprintf("%d/100", d.Score))))
+	sb.WriteString(fmt.Sprintf("  Grade: %s\n\n", gradeStyle.Render(d.Grade)))
 
 	// Outcome header
 	outcomeStyle := components.SuccessStyle

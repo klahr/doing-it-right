@@ -20,5 +20,6 @@ type Scenario struct {
 	CurrentKnots     float64              `json:"current_knots"`
 	TempProfile      []TemperatureProfile `json:"temp_profile"`
 	AvailableCylinders []CylinderState    `json:"available_cylinders"`
+	AvailableGear      []GearPreset       `json:"available_gear"`
 	DefaultPlan      DivePlan             `json:"default_plan"`
 }
