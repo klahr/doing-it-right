@@ -90,6 +90,25 @@ type DivePlan struct {
 	Segments    []PlanSegment `json:"segments"`
 }
 
+// DefaultSegments returns the 5 core slate entries seeded from the plan's depth and bottom time.
+func (p *DivePlan) DefaultSegments() []PlanSegment {
+	depth := p.MaxDepthM
+	if depth <= 0 {
+		depth = 30
+	}
+	bt := p.BottomTimeM
+	if bt <= 0 {
+		bt = 20
+	}
+	return []PlanSegment{
+		{Type: SegDescent, DepthM: depth, DurMin: depth / 18.0, Gas: 0},
+		{Type: SegBottom, DepthM: depth, DurMin: bt, Gas: 0},
+		{Type: SegAscent, DepthM: 5, DurMin: (depth - 5) / 9.0, Gas: 0},
+		{Type: SegSafety, DepthM: 5, DurMin: 3, Gas: 0},
+		{Type: SegSurface, DepthM: 0, DurMin: 5.0 / 3.0, Gas: 0},
+	}
+}
+
 // BuildSegments fills p.Segments from the high-level plan fields and cylinder MODs.
 func (p *DivePlan) BuildSegments() {
 	p.Segments = nil

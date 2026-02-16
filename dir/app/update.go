@@ -164,11 +164,9 @@ func (m Model) returnToConnect() Model {
 	return m
 }
 
-// startDivingView builds plan segments and transitions to the diving view.
+// startDivingView transitions to the diving view with the current plan.
 func (m *Model) startDivingView() {
-	plan := m.planning.Plan
-	plan.BuildSegments()
-	m.diving.SetPlan(plan)
+	m.diving.SetPlan(m.planning.Plan)
 	m.view = ViewDiving
 }
 

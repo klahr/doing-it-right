@@ -117,6 +117,9 @@ func (m *Model) Init(playerID string, isHost bool, scenario *protocol.Scenario, 
 			IsActive:      true,
 		}}
 	}
+
+	// Seed the dive slate with default segments
+	m.Plan.Segments = m.Plan.DefaultSegments()
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -309,7 +312,6 @@ func (m Model) adjustField(dir int) (Model, tea.Cmd) {
 		}
 	}
 
-	m.Plan.BuildSegments()
 	plan := m.Plan
 	return m, func() tea.Msg {
 		return SendPlanMsg{Plan: plan}
@@ -352,7 +354,6 @@ func (m Model) addCylinder() (Model, tea.Cmd) {
 	}
 	m.Plan.Cylinders = append(m.Plan.Cylinders, protocol.MakeCylinder(preset))
 	m.gasCursor = len(m.Plan.Cylinders) - 1
-	m.Plan.BuildSegments()
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 }
@@ -369,7 +370,6 @@ func (m Model) removeCylinder() (Model, tea.Cmd) {
 	if m.gasCursor >= len(m.Plan.Cylinders) {
 		m.gasCursor = len(m.Plan.Cylinders) - 1
 	}
-	m.Plan.BuildSegments()
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 }
@@ -391,7 +391,6 @@ func (m Model) cycleGas(dir int) (Model, tea.Cmd) {
 	newCyl.StartPressure = cyl.StartPressure
 	newCyl.Pressure = cyl.StartPressure
 	m.Plan.Cylinders[m.gasCursor] = newCyl
-	m.Plan.BuildSegments()
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 }
