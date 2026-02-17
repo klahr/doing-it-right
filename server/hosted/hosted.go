@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 
 	"github.com/coder/websocket"
 
@@ -23,14 +23,24 @@ type Server struct {
 	srv  *http.Server
 }
 
+// state holds the single-game server state.
+type state struct {
+	mu      sync.Mutex
+	session *session.Session
+	handler *game.Handler
+	log     *slog.Logger
+}
+
 // NewMux creates an http.ServeMux with the /ws handler wired up.
 func NewMux(log *slog.Logger) *http.ServeMux {
-	sessions := session.NewManager(log)
-	gameHandler := game.NewHandler(sessions, log)
+	s := &state{
+		handler: game.NewHandler(log),
+		log:     log,
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
-		handleWS(r.Context(), w, r, sessions, gameHandler, log)
+		s.handleWS(r.Context(), w, r)
 	})
 	return mux
 }
@@ -72,87 +82,87 @@ func newPlayerID() string {
 	return hex.EncodeToString(b)
 }
 
-func handleWS(ctx context.Context, w http.ResponseWriter, r *http.Request, sessions *session.Manager, gameHandler *game.Handler, log *slog.Logger) {
+func (s *state) handleWS(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	conn, err := transport.Accept(w, r)
 	if err != nil {
-		log.Error("websocket accept failed", "err", err)
+		s.log.Error("websocket accept failed", "err", err)
 		return
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "goodbye")
 
-	log.Debug("new websocket connection", "remote", r.RemoteAddr)
+	s.log.Debug("new websocket connection", "remote", r.RemoteAddr)
 
+	// Read first message — must be "connect"
 	env, err := conn.ReadEnvelope(ctx)
 	if err != nil {
-		log.Warn("failed to read initial message", "err", err)
+		s.log.Warn("failed to read initial message", "err", err)
 		return
 	}
 
-	var sess *session.Session
-	var player *session.Player
-
-	switch env.Type {
-	case protocol.TypeCreateSession:
-		sess, player, err = handleCreate(ctx, conn, env, sessions, log)
-	case protocol.TypeJoinSession:
-		sess, player, err = handleJoin(ctx, conn, env, sessions, log)
-	case protocol.TypeReconnect:
-		sess, player, err = handleReconnect(ctx, conn, env, sessions, log)
-	default:
-		conn.WriteError(ctx, "invalid_message", "first message must be create_session, join_session, or reconnect")
+	if env.Type != protocol.TypeConnect {
+		conn.WriteError(ctx, "invalid_message", "first message must be connect")
 		return
 	}
 
+	msg, err := transport.ParsePayload[protocol.ConnectMsg](env)
 	if err != nil {
-		log.Warn("session setup failed", "type", env.Type, "err", err)
+		conn.WriteError(ctx, "invalid_payload", err.Error())
 		return
 	}
 
+	sess := s.getOrCreateSession(ctx, conn, msg)
+	sess.AddConn(conn)
+
+	// Send connected response with current state
+	connected := protocol.ConnectedMsg{
+		PlayerID: sess.Player.ID,
+		Phase:    sess.GetPhase(),
+		Scenario: sess.Scenario,
+	}
+	if sess.Plan != nil {
+		plan := *sess.Plan
+		connected.Plan = &plan
+	}
+	conn.WriteMessage(ctx, protocol.TypeConnected, connected)
+
+	// Message loop
 	for {
 		env, err := conn.ReadEnvelope(ctx)
 		if err != nil {
-			log.Debug("connection closed", "player", player.DisplayName, "err", err)
-			player.Disconnect()
-			sess.Broadcast(ctx, protocol.TypePlayerLeft, protocol.PlayerLeftMsg{
-				PlayerID:    player.ID,
-				DisplayName: player.DisplayName,
-			})
+			s.log.Debug("connection closed", "err", err)
+			sess.RemoveConn(conn)
+			if sess.ConnectedCount() == 0 {
+				s.mu.Lock()
+				s.session = nil
+				s.handler.Reset()
+				s.mu.Unlock()
+				s.log.Debug("all connections dropped, session cleared")
+			}
 			return
 		}
 
-		if env.Type == protocol.TypeLeaveSession {
-			log.Debug("player leaving", "player", player.DisplayName)
-			player.Disconnect()
-			sess.Broadcast(ctx, protocol.TypePlayerLeft, protocol.PlayerLeftMsg{
-				PlayerID:    player.ID,
-				DisplayName: player.DisplayName,
-			})
-			return
-		}
-
-		if err := gameHandler.HandleMessage(ctx, sess, player, env); err != nil {
-			log.Warn("message handling error", "player", player.DisplayName, "type", env.Type, "err", err)
+		if err := s.handler.HandleMessage(ctx, sess, conn, env); err != nil {
+			s.log.Warn("message handling error", "type", env.Type, "err", err)
 		}
 	}
 }
 
-func handleCreate(ctx context.Context, conn *transport.Conn, env protocol.Envelope, sessions *session.Manager, log *slog.Logger) (*session.Session, *session.Player, error) {
-	msg, err := transport.ParsePayload[protocol.CreateSessionMsg](env)
-	if err != nil {
-		conn.WriteError(ctx, "invalid_payload", err.Error())
-		return nil, nil, err
+// getOrCreateSession returns the existing session or creates a new one.
+func (s *state) getOrCreateSession(ctx context.Context, conn *transport.Conn, msg protocol.ConnectMsg) *session.Session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.session != nil {
+		return s.session
 	}
 
-	sess, err := sessions.Create()
-	if err != nil {
-		conn.WriteError(ctx, "server_error", err.Error())
-		return nil, nil, err
-	}
+	sess := session.NewSession(s.log)
 
+	// Set scenario
 	if msg.Scenario != nil {
 		sess.Scenario = msg.Scenario
-	} else if s, ok := Scenarios()[msg.ScenarioID]; ok {
-		sess.Scenario = s
+	} else if sc, ok := Scenarios()[msg.ScenarioID]; ok {
+		sess.Scenario = sc
 	} else {
 		sess.Scenario = DefaultScenario()
 	}
@@ -161,118 +171,13 @@ func handleCreate(ctx context.Context, conn *transport.Conn, env protocol.Envelo
 		sess.TimeScale = msg.TimeScale
 	}
 
-	token, err := session.GenerateReconnectToken()
-	if err != nil {
-		conn.WriteError(ctx, "server_error", err.Error())
-		return nil, nil, err
+	sess.Player = session.Player{
+		ID:          newPlayerID(),
+		DisplayName: msg.DisplayName,
 	}
 
-	player := &session.Player{
-		ID:             newPlayerID(),
-		DisplayName:    msg.DisplayName,
-		IsHost:         true,
-		Conn:           conn,
-		ReconnectToken: token,
-	}
-
-	if err := sess.AddPlayer(player); err != nil {
-		conn.WriteError(ctx, "session_full", err.Error())
-		return nil, nil, err
-	}
-
-	conn.WriteMessage(ctx, protocol.TypeSessionCreated, protocol.SessionCreatedMsg{
-		SessionCode:    sess.Code,
-		ReconnectToken: token,
-		PlayerID:       player.ID,
-	})
-
-	sess.SetPhase(ctx, protocol.PhasePlanning)
-
-	return sess, player, nil
-}
-
-func handleJoin(ctx context.Context, conn *transport.Conn, env protocol.Envelope, sessions *session.Manager, log *slog.Logger) (*session.Session, *session.Player, error) {
-	msg, err := transport.ParsePayload[protocol.JoinSessionMsg](env)
-	if err != nil {
-		conn.WriteError(ctx, "invalid_payload", err.Error())
-		return nil, nil, err
-	}
-
-	sess := sessions.Get(msg.SessionCode)
-	if sess == nil {
-		conn.WriteError(ctx, "session_not_found", "no session with that code")
-		return nil, nil, fmt.Errorf("session not found: %s", msg.SessionCode)
-	}
-
-	token, err := session.GenerateReconnectToken()
-	if err != nil {
-		conn.WriteError(ctx, "server_error", err.Error())
-		return nil, nil, err
-	}
-
-	player := &session.Player{
-		ID:             newPlayerID(),
-		DisplayName:    msg.DisplayName,
-		Conn:           conn,
-		ReconnectToken: token,
-	}
-
-	if err := sess.AddPlayer(player); err != nil {
-		conn.WriteError(ctx, "session_full", err.Error())
-		return nil, nil, err
-	}
-
-	conn.WriteMessage(ctx, protocol.TypeSessionJoined, protocol.SessionJoinedMsg{
-		SessionCode:    sess.Code,
-		ReconnectToken: token,
-		PlayerID:       player.ID,
-		Players:        sess.PlayerInfos(),
-		Phase:          sess.GetPhase(),
-	})
-
-	sess.BroadcastExcept(ctx, protocol.TypePlayerJoined, protocol.PlayerJoinedMsg{
-		Player: player.Info(),
-	}, player.ID)
-
-	return sess, player, nil
-}
-
-func handleReconnect(ctx context.Context, conn *transport.Conn, env protocol.Envelope, sessions *session.Manager, log *slog.Logger) (*session.Session, *session.Player, error) {
-	msg, err := transport.ParsePayload[protocol.ReconnectMsg](env)
-	if err != nil {
-		conn.WriteError(ctx, "invalid_payload", err.Error())
-		return nil, nil, err
-	}
-
-	sess := sessions.Get(msg.SessionCode)
-	if sess == nil {
-		conn.WriteError(ctx, "session_not_found", "no session with that code")
-		return nil, nil, fmt.Errorf("session not found: %s", msg.SessionCode)
-	}
-
-	player := sess.FindPlayerByToken(msg.ReconnectToken)
-	if player == nil {
-		conn.WriteError(ctx, "invalid_token", "reconnect token not recognized")
-		return nil, nil, fmt.Errorf("invalid reconnect token")
-	}
-
-	if session.IsReconnectExpired(player.DisconnectedAt) {
-		conn.WriteError(ctx, "reconnect_expired", "reconnect grace period has expired")
-		return nil, nil, fmt.Errorf("reconnect expired")
-	}
-
-	player.SetConn(conn)
-
-	state := sess.StateSync()
-	conn.WriteMessage(ctx, protocol.TypeStateSync, state)
-
-	sess.BroadcastExcept(ctx, protocol.TypePlayerReconnected, protocol.PlayerReconnectedMsg{
-		PlayerID:    player.ID,
-		DisplayName: player.DisplayName,
-	}, player.ID)
-
-	log.Debug("player reconnected", "player", player.DisplayName, "session", sess.Code)
-	return sess, player, nil
+	s.session = sess
+	return sess
 }
 
 // DefaultScenario returns the first mission, or a minimal fallback.

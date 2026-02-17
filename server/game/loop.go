@@ -10,103 +10,63 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
-// Handler processes in-session game messages based on the current phase.
+// Handler processes game messages based on the current phase.
 type Handler struct {
-	Sessions *session.Manager
-	log      *slog.Logger
-	mu       sync.RWMutex
-	dives    map[string]*diveState // keyed by session code
+	log  *slog.Logger
+	mu   sync.RWMutex
+	dive *diveState
 }
 
 // NewHandler creates a new game handler.
-func NewHandler(sessions *session.Manager, log *slog.Logger) *Handler {
+func NewHandler(log *slog.Logger) *Handler {
 	return &Handler{
-		Sessions: sessions,
-		log:      log,
-		dives:    make(map[string]*diveState),
+		log: log,
 	}
 }
 
-// HandleMessage processes an in-session message from a player.
-func (h *Handler) HandleMessage(ctx context.Context, sess *session.Session, player *session.Player, env protocol.Envelope) error {
+// Reset clears the handler's dive state (called when all connections drop).
+func (h *Handler) Reset() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.dive != nil {
+		h.dive.cancel()
+		h.dive = nil
+	}
+}
+
+// HandleMessage processes a message from a connection.
+func (h *Handler) HandleMessage(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
 	switch sess.GetPhase() {
-	case protocol.PhaseLobby:
-		return h.handleLobby(ctx, sess, player, env)
 	case protocol.PhasePlanning:
-		return h.handlePlanning(ctx, sess, player, env)
+		return h.handlePlanning(ctx, sess, conn, env)
 	case protocol.PhaseDiving:
-		return h.handleDiving(ctx, sess, player, env)
+		return h.handleDiving(ctx, sess, conn, env)
 	case protocol.PhaseDebrief:
-		return h.handleDebrief(ctx, sess, player, env)
+		return h.handleDebrief(ctx, sess, conn, env)
 	default:
-		return sendError(ctx, player, "invalid_phase", "unknown game phase")
+		return sendError(ctx, conn, "invalid_phase", "unknown game phase")
 	}
 }
 
-func (h *Handler) handleLobby(ctx context.Context, sess *session.Session, player *session.Player, env protocol.Envelope) error {
-	switch env.Type {
-	case protocol.TypeSetReady:
-		msg, err := transport.ParsePayload[protocol.SetReadyMsg](env)
-		if err != nil {
-			return sendError(ctx, player, "invalid_payload", err.Error())
-		}
-		player.SetReady(msg.Ready)
-
-		sess.Broadcast(ctx, protocol.TypeReadyState, protocol.ReadyStateMsg{
-			PlayerID: player.ID,
-			Ready:    msg.Ready,
-		})
-		return nil
-
-	case protocol.TypeStartGame:
-		if !player.IsHost {
-			return sendError(ctx, player, "not_host", "only the host can start the game")
-		}
-		if !sess.AllReady() {
-			return sendError(ctx, player, "not_all_ready", "all players must be ready")
-		}
-		sess.SetPhase(ctx, protocol.PhasePlanning)
-		return nil
-
-	case protocol.TypeChat:
-		return h.handleChat(ctx, sess, player, env)
-
-	case protocol.TypeRequestState:
-		state := sess.StateSync()
-		return sendMsg(ctx, player, protocol.TypeStateSync, state)
-
-	default:
-		return sendError(ctx, player, "invalid_message", "not valid in lobby phase")
-	}
-}
-
-func (h *Handler) handleChat(ctx context.Context, sess *session.Session, player *session.Player, env protocol.Envelope) error {
+func (h *Handler) handleChat(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
 	msg, err := transport.ParsePayload[protocol.ChatMsg](env)
 	if err != nil {
-		return sendError(ctx, player, "invalid_payload", err.Error())
+		return sendError(ctx, conn, "invalid_payload", err.Error())
 	}
 	sess.Broadcast(ctx, protocol.TypeServerChat, protocol.ServerChatMsg{
-		PlayerID:    player.ID,
-		DisplayName: player.DisplayName,
+		PlayerID:    sess.Player.ID,
+		DisplayName: sess.Player.DisplayName,
 		Text:        msg.Text,
 	})
 	return nil
 }
 
-// sendMsg sends a typed message to a single player.
-func sendMsg(ctx context.Context, player *session.Player, msgType string, payload any) error {
-	conn := player.GetConn()
-	if conn == nil {
-		return nil
-	}
+// sendMsg sends a typed message to a single connection.
+func sendMsg(ctx context.Context, conn *transport.Conn, msgType string, payload any) error {
 	return conn.WriteMessage(ctx, msgType, payload)
 }
 
-// sendError sends an error message to a single player.
-func sendError(ctx context.Context, player *session.Player, code, message string) error {
-	conn := player.GetConn()
-	if conn == nil {
-		return nil
-	}
+// sendError sends an error message to a single connection.
+func sendError(ctx context.Context, conn *transport.Conn, code, message string) error {
 	return conn.WriteError(ctx, code, message)
 }

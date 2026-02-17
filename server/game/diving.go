@@ -11,7 +11,7 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
-// diveState tracks the simulation engine for a session.
+// diveState tracks the simulation engine for the session.
 type diveState struct {
 	mu     sync.Mutex
 	engine *sim.Engine
@@ -31,7 +31,7 @@ func (h *Handler) initDive(ctx context.Context, sess *session.Session) {
 	}
 
 	h.mu.Lock()
-	h.dives[sess.Code] = state
+	h.dive = state
 	h.mu.Unlock()
 
 	go h.runTicker(tickCtx, sess, state)
@@ -50,10 +50,10 @@ func (h *Handler) runTicker(ctx context.Context, sess *session.Session, state *d
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			// Stop if all players have disconnected
+			// Stop if all connections have dropped
 			if sess.ConnectedCount() == 0 {
 				h.mu.Lock()
-				delete(h.dives, sess.Code)
+				h.dive = nil
 				h.mu.Unlock()
 				return
 			}
@@ -72,7 +72,7 @@ func (h *Handler) runTicker(ctx context.Context, sess *session.Session, state *d
 			}
 			state.mu.Unlock()
 
-			// Broadcast only the last tick to all players
+			// Broadcast only the last tick to all connections
 			sess.Broadcast(ctx, protocol.TypeTick, tickMsg)
 
 			if complete {
@@ -86,61 +86,61 @@ func (h *Handler) runTicker(ctx context.Context, sess *session.Session, state *d
 	}
 }
 
-func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, player *session.Player, env protocol.Envelope) error {
+func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
 	switch env.Type {
 	case protocol.TypeSetRate:
-		return h.handleSetRate(ctx, sess, player, env)
+		return h.handleSetRate(ctx, sess, conn, env)
 
 	case protocol.TypeCommand:
-		return h.handleCommand(ctx, sess, player, env)
+		return h.handleCommand(ctx, sess, conn, env)
 
 	case protocol.TypeChat:
-		return h.handleChat(ctx, sess, player, env)
+		return h.handleChat(ctx, sess, conn, env)
 
 	case protocol.TypeRequestState:
 		state := sess.StateSync()
-		if ds := h.getDiveState(sess); ds != nil {
+		if ds := h.getDiveState(); ds != nil {
 			ds.mu.Lock()
 			state.Divers = ds.engine.AllDiverViews()
 			state.Tick = ds.engine.Tick
 			ds.mu.Unlock()
 		}
-		return sendMsg(ctx, player, protocol.TypeStateSync, state)
+		return sendMsg(ctx, conn, protocol.TypeStateSync, state)
 
 	default:
-		return sendError(ctx, player, "invalid_message", "not valid in diving phase")
+		return sendError(ctx, conn, "invalid_message", "not valid in diving phase")
 	}
 }
 
-func (h *Handler) getDiveState(sess *session.Session) *diveState {
+func (h *Handler) getDiveState() *diveState {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return h.dives[sess.Code]
+	return h.dive
 }
 
-func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, player *session.Player, env protocol.Envelope) error {
+func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
 	msg, err := transport.ParsePayload[protocol.SetRateMsg](env)
 	if err != nil {
-		return sendError(ctx, player, "invalid_payload", err.Error())
+		return sendError(ctx, conn, "invalid_payload", err.Error())
 	}
-	state := h.getDiveState(sess)
+	state := h.getDiveState()
 	if state == nil {
-		return sendError(ctx, player, "no_dive", "dive not initialized")
+		return sendError(ctx, conn, "no_dive", "dive not initialized")
 	}
-	state.engine.SetWingInput(player.ID, msg.Rate)
+	state.engine.SetWingInput(sess.Player.ID, msg.Rate)
 	return nil
 }
 
-func (h *Handler) handleCommand(ctx context.Context, sess *session.Session, player *session.Player, env protocol.Envelope) error {
+func (h *Handler) handleCommand(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
 	msg, err := transport.ParsePayload[protocol.CommandMsg](env)
 	if err != nil {
-		return sendError(ctx, player, "invalid_payload", err.Error())
+		return sendError(ctx, conn, "invalid_payload", err.Error())
 	}
-	state := h.getDiveState(sess)
+	state := h.getDiveState()
 	if state == nil {
-		return sendError(ctx, player, "no_dive", "dive not initialized")
+		return sendError(ctx, conn, "no_dive", "dive not initialized")
 	}
-	state.engine.QueueCommand(player.ID, msg.Action)
+	state.engine.QueueCommand(sess.Player.ID, msg.Action)
 	return nil
 }
 
@@ -216,7 +216,7 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 		})
 	}
 
-	// For single-player, set top-level grade from first diver
+	// Set top-level grade from the diver
 	debriefGrade := "F"
 	if len(divers) > 0 {
 		debriefGrade = divers[0].Grade
@@ -234,7 +234,7 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 
 	state.cancel()
 	h.mu.Lock()
-	delete(h.dives, sess.Code)
+	h.dive = nil
 	h.mu.Unlock()
 }
 

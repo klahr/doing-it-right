@@ -10,21 +10,11 @@ type Envelope struct {
 
 // --- Client → Server messages ---
 
-type CreateSessionMsg struct {
+type ConnectMsg struct {
 	DisplayName string    `json:"display_name"`
-	ScenarioID  string    `json:"scenario_id"`
+	ScenarioID  string    `json:"scenario_id,omitempty"`
 	Scenario    *Scenario `json:"scenario,omitempty"`
 	TimeScale   int       `json:"time_scale,omitempty"` // simulation speed multiplier (0 or 1 = normal)
-}
-
-type JoinSessionMsg struct {
-	SessionCode string `json:"session_code"`
-	DisplayName string `json:"display_name"`
-}
-
-type ReconnectMsg struct {
-	SessionCode    string `json:"session_code"`
-	ReconnectToken string `json:"reconnect_token"`
 }
 
 type SetReadyMsg struct {
@@ -43,8 +33,6 @@ type CommandMsg struct {
 	Action Action `json:"action"`
 }
 
-type StartGameMsg struct{}
-
 type LockPlanMsg struct{}
 
 type ChatMsg struct {
@@ -53,40 +41,19 @@ type ChatMsg struct {
 
 type RequestStateMsg struct{}
 
-type LeaveSessionMsg struct{}
-
 // --- Server → Client messages ---
 
-type SessionCreatedMsg struct {
-	SessionCode    string `json:"session_code"`
-	ReconnectToken string `json:"reconnect_token"`
-	PlayerID       string `json:"player_id"`
-}
-
-type SessionJoinedMsg struct {
-	SessionCode    string       `json:"session_code"`
-	ReconnectToken string       `json:"reconnect_token"`
-	PlayerID       string       `json:"player_id"`
-	Players        []PlayerInfo `json:"players"`
-	Phase          Phase        `json:"phase"`
-}
-
-type PlayerJoinedMsg struct {
-	Player PlayerInfo `json:"player"`
-}
-
-type PlayerLeftMsg struct {
-	PlayerID    string `json:"player_id"`
-	DisplayName string `json:"display_name"`
-}
-
-type PlayerReconnectedMsg struct {
-	PlayerID    string `json:"player_id"`
-	DisplayName string `json:"display_name"`
+type ConnectedMsg struct {
+	PlayerID string           `json:"player_id"`
+	Phase    Phase            `json:"phase"`
+	Plan     *DivePlan        `json:"plan,omitempty"`
+	Scenario *Scenario        `json:"scenario,omitempty"`
+	Divers   []DiverStateView `json:"divers,omitempty"`
+	Tick     int              `json:"tick,omitempty"`
 }
 
 type PhaseChangedMsg struct {
-	Phase    Phase    `json:"phase"`
+	Phase    Phase     `json:"phase"`
 	Scenario *Scenario `json:"scenario,omitempty"`
 }
 
@@ -116,10 +83,10 @@ type TickDiverEvents struct {
 }
 
 type TickMsg struct {
-	Tick      int              `json:"tick"`
-	Divers    []DiverStateView `json:"divers"`
+	Tick      int               `json:"tick"`
+	Divers    []DiverStateView  `json:"divers"`
 	Events    []TickDiverEvents `json:"events,omitempty"`
-	Narration string           `json:"narration,omitempty"`
+	Narration string            `json:"narration,omitempty"`
 }
 
 type DiveCompleteMsg struct {
@@ -138,22 +105,22 @@ type DepthRecord struct {
 
 // DiverDebrief summarizes one diver's dive performance.
 type DiverDebrief struct {
-	PlayerID         string         `json:"player_id"`
-	DisplayName      string         `json:"display_name"`
-	MaxDepthM        float64        `json:"max_depth_m"`
-	AvgDepthM        float64        `json:"avg_depth_m"`
-	RunTimeMin       float64        `json:"run_time_min"`
-	GasConsumedL     float64        `json:"gas_consumed_l"`
-	MaxPPO2          float64        `json:"max_ppo2"`
-	MaxENDM          float64        `json:"max_end_m"`
-	PeakCNSPct       float64        `json:"peak_cns_pct"`
-	PeakStressPct    float64        `json:"peak_stress_pct"`
-	MaxAscentMMin    float64        `json:"max_ascent_mmin"`
-	MaxDescentMMin   float64        `json:"max_descent_mmin"`
-	AscentViolations int            `json:"ascent_violations"`
-	Grade            string         `json:"grade"`
-	DepthProfile     []DepthRecord  `json:"depth_profile"`
-	FinalStatus      DiverStatus    `json:"final_status"`
+	PlayerID         string        `json:"player_id"`
+	DisplayName      string        `json:"display_name"`
+	MaxDepthM        float64       `json:"max_depth_m"`
+	AvgDepthM        float64       `json:"avg_depth_m"`
+	RunTimeMin       float64       `json:"run_time_min"`
+	GasConsumedL     float64       `json:"gas_consumed_l"`
+	MaxPPO2          float64       `json:"max_ppo2"`
+	MaxENDM          float64       `json:"max_end_m"`
+	PeakCNSPct       float64       `json:"peak_cns_pct"`
+	PeakStressPct    float64       `json:"peak_stress_pct"`
+	MaxAscentMMin    float64       `json:"max_ascent_mmin"`
+	MaxDescentMMin   float64       `json:"max_descent_mmin"`
+	AscentViolations int           `json:"ascent_violations"`
+	Grade            string        `json:"grade"`
+	DepthProfile     []DepthRecord `json:"depth_profile"`
+	FinalStatus      DiverStatus   `json:"final_status"`
 }
 
 type DebriefMsg struct {
@@ -177,35 +144,27 @@ type ServerChatMsg struct {
 // Message type constants for the envelope Type field.
 const (
 	// Client → Server
-	TypeCreateSession = "create_session"
-	TypeJoinSession   = "join_session"
-	TypeReconnect     = "reconnect"
-	TypeSetReady      = "set_ready"
-	TypeUpdatePlan    = "update_plan"
-	TypeSetRate = "set_rate"
-	TypeCommand = "command"
-	TypeStartGame     = "start_game"
-	TypeLockPlan      = "lock_plan"
-	TypeChat          = "chat"
-	TypeRequestState  = "request_state"
-	TypeLeaveSession  = "leave_session"
+	TypeConnect      = "connect"
+	TypeSetReady     = "set_ready"
+	TypeUpdatePlan   = "update_plan"
+	TypeSetRate      = "set_rate"
+	TypeCommand      = "command"
+	TypeLockPlan     = "lock_plan"
+	TypeChat         = "chat"
+	TypeRequestState = "request_state"
 
 	// Server → Client
-	TypeSessionCreated    = "session_created"
-	TypeSessionJoined     = "session_joined"
-	TypePlayerJoined      = "player_joined"
-	TypePlayerLeft        = "player_left"
-	TypePlayerReconnected = "player_reconnected"
-	TypePhaseChanged      = "phase_changed"
-	TypeStateSync         = "state_sync"
-	TypePlanUpdated       = "plan_updated"
-	TypeReadyState        = "ready_state"
-	TypeTick              = "tick"
-	TypeDiveComplete      = "dive_complete"
-	TypeMissionComplete   = "mission_complete"
-	TypeDebrief           = "debrief"
-	TypeError             = "error"
-	TypeServerChat        = "server_chat"
+	TypeConnected       = "connected"
+	TypePhaseChanged    = "phase_changed"
+	TypeStateSync       = "state_sync"
+	TypePlanUpdated     = "plan_updated"
+	TypeReadyState      = "ready_state"
+	TypeTick            = "tick"
+	TypeDiveComplete    = "dive_complete"
+	TypeMissionComplete = "mission_complete"
+	TypeDebrief         = "debrief"
+	TypeError           = "error"
+	TypeServerChat      = "server_chat"
 )
 
 // MakeEnvelope creates an Envelope with the given type and payload.

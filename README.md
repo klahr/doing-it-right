@@ -33,6 +33,13 @@ make test           # runs all module tests
 ./bin/dir
 ```
 
+### Docker
+
+```sh
+docker build -t doing-it-right .
+docker run -it -v ~/.doing-it-right:/root/.doing-it-right doing-it-right
+```
+
 The client starts an embedded server, connects over a local WebSocket, and
 presents the full game flow: enter a name, select a mission, plan the dive,
 and lock the plan to start.

@@ -25,7 +25,7 @@ func TestMakeEnvelope(t *testing.T) {
 }
 
 func TestEnvelopeJSON(t *testing.T) {
-	env, _ := MakeEnvelope(TypeCreateSession, CreateSessionMsg{
+	env, _ := MakeEnvelope(TypeConnect, ConnectMsg{
 		DisplayName: "Alice",
 		ScenarioID:  "reef_40m",
 	})
@@ -40,11 +40,11 @@ func TestEnvelopeJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if decoded.Type != TypeCreateSession {
-		t.Errorf("expected type %q, got %q", TypeCreateSession, decoded.Type)
+	if decoded.Type != TypeConnect {
+		t.Errorf("expected type %q, got %q", TypeConnect, decoded.Type)
 	}
 
-	var msg CreateSessionMsg
+	var msg ConnectMsg
 	if err := json.Unmarshal(decoded.Payload, &msg); err != nil {
 		t.Fatal(err)
 	}

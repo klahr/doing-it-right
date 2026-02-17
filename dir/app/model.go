@@ -15,7 +15,6 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/dir/views/connect"
 	"git.sr.ht/~klahr/doing-it-right/dir/views/debrief"
 	"git.sr.ht/~klahr/doing-it-right/dir/views/diving"
-	"git.sr.ht/~klahr/doing-it-right/dir/views/lobby"
 	"git.sr.ht/~klahr/doing-it-right/dir/views/planning"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 	"git.sr.ht/~klahr/doing-it-right/server/hosted"
@@ -26,7 +25,6 @@ type ViewState int
 
 const (
 	ViewConnect ViewState = iota
-	ViewLobby
 	ViewPlanning
 	ViewDiving
 	ViewDebrief
@@ -65,21 +63,17 @@ type Model struct {
 	embeddedServer *hosted.Server
 	ownsSrv        bool // true if we started the server (should stop on disconnect)
 	playerID       string
-	isHost         bool
 	saveData       save.SaveData
 
 	connect  connect.Model
-	lobby    lobby.Model
 	planning planning.Model
 	diving   diving.Model
 	debrief  debrief.Model
 
-	sessionCode    string
-	reconnectToken string
-	missionID      string // current mission ID (for grade save)
-	connected      bool
-	width          int
-	height         int
+	missionID string // current mission ID (for grade save)
+	connected bool
+	width     int
+	height    int
 }
 
 // Option configures the root model.
@@ -143,6 +137,17 @@ func buildMissionOptions(sd save.SaveData) []connect.MissionOption {
 }
 
 func (m Model) Init() tea.Cmd {
+	// When a server is pre-started (-addr), auto-connect with defaults
+	if m.embeddedServer != nil {
+		name := m.saveData.PlayerName
+		if name == "" {
+			name = "Diver"
+		}
+		return connectCmd(m.embeddedServer, connect.ConnectRequest{
+			DisplayName: name,
+			ScenarioID:  "default",
+		})
+	}
 	return m.connect.Init()
 }
 
@@ -158,7 +163,7 @@ func listenCmd(client *net.Client) tea.Cmd {
 }
 
 // connectCmd starts an embedded server (or reuses an existing one), dials it,
-// sends the initial message, reads the response.
+// sends the connect message, reads the response.
 func connectCmd(existing *hosted.Server, req connect.ConnectRequest) tea.Cmd {
 	return func() tea.Msg {
 		srv := existing
@@ -181,15 +186,15 @@ func connectCmd(existing *hosted.Server, req connect.ConnectRequest) tea.Cmd {
 		}
 
 		ctx := context.Background()
-		createMsg := protocol.CreateSessionMsg{
+		connectMsg := protocol.ConnectMsg{
 			DisplayName: req.DisplayName,
 		}
 		if req.Scenario != nil {
-			createMsg.Scenario = req.Scenario
+			connectMsg.Scenario = req.Scenario
 		} else {
-			createMsg.ScenarioID = req.ScenarioID
-			if createMsg.ScenarioID == "" {
-				createMsg.ScenarioID = "default"
+			connectMsg.ScenarioID = req.ScenarioID
+			if connectMsg.ScenarioID == "" {
+				connectMsg.ScenarioID = "default"
 			}
 		}
 		cleanup := func() {
@@ -199,7 +204,7 @@ func connectCmd(existing *hosted.Server, req connect.ConnectRequest) tea.Cmd {
 			}
 		}
 
-		if err := client.Send(ctx, protocol.TypeCreateSession, createMsg); err != nil {
+		if err := client.Send(ctx, protocol.TypeConnect, connectMsg); err != nil {
 			cleanup()
 			return ConnErrorMsg{Err: err}
 		}
@@ -211,26 +216,17 @@ func connectCmd(existing *hosted.Server, req connect.ConnectRequest) tea.Cmd {
 		}
 
 		switch env.Type {
-		case protocol.TypeSessionCreated:
-			var msg protocol.SessionCreatedMsg
+		case protocol.TypeConnected:
+			var msg protocol.ConnectedMsg
 			json.Unmarshal(env.Payload, &msg)
 			return connectedResult{
-				client:  client,
-				server:  srv,
-				ownsSrv: existing == nil,
-				info: SessionInfoMsg{
-					SessionCode:    msg.SessionCode,
-					ReconnectToken: msg.ReconnectToken,
-					PlayerID:       msg.PlayerID,
-					Players: []protocol.PlayerInfo{{
-						ID:          msg.PlayerID,
-						DisplayName: req.DisplayName,
-						IsHost:      true,
-						IsConnected: true,
-					}},
-					Phase: protocol.PhaseLobby,
-				},
-				isHost:      true,
+				client:      client,
+				server:      srv,
+				ownsSrv:     existing == nil,
+				playerID:    msg.PlayerID,
+				phase:       msg.Phase,
+				scenario:    msg.Scenario,
+				plan:        msg.Plan,
 				displayName: req.DisplayName,
 			}
 		case protocol.TypeError:
@@ -250,7 +246,9 @@ type connectedResult struct {
 	client      *net.Client
 	server      *hosted.Server
 	ownsSrv     bool // true if we started the server and should stop it on disconnect
-	info        SessionInfoMsg
-	isHost      bool
+	playerID    string
+	phase       protocol.Phase
+	scenario    *protocol.Scenario
+	plan        *protocol.DivePlan
 	displayName string
 }

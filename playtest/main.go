@@ -48,7 +48,7 @@ func main() {
 	fmt.Println("=== Solo Dive Mission ===")
 	fmt.Println()
 
-	// --- Connect and create session ---
+	// --- Connect ---
 	ws, _, err := websocket.Dial(ctx, addr, nil)
 	if err != nil {
 		die("dial", err)
@@ -56,23 +56,18 @@ func main() {
 	ws.SetReadLimit(1 << 20) // 1 MiB — debrief with profiles can be large
 	defer ws.Close(websocket.StatusNormalClosure, "done")
 
-	send(ctx, ws, protocol.TypeCreateSession, protocol.CreateSessionMsg{
+	send(ctx, ws, protocol.TypeConnect, protocol.ConnectMsg{
 		DisplayName: "Test Diver",
 		ScenarioID:  "dive_18m",
 		TimeScale:   20,
 	})
 
 	env := recv(ctx, ws)
-	expect(env, protocol.TypeSessionCreated)
-	var created protocol.SessionCreatedMsg
-	json.Unmarshal(env.Payload, &created)
-	playerID := created.PlayerID
-	fmt.Printf("[x] Session created: %s (player %s...)\n", created.SessionCode, playerID[:8])
-
-	// Solo → straight to PLANNING
-	env = recv(ctx, ws)
-	expect(env, protocol.TypePhaseChanged)
-	fmt.Println("[x] Phase → PLANNING")
+	expect(env, protocol.TypeConnected)
+	var connected protocol.ConnectedMsg
+	json.Unmarshal(env.Payload, &connected)
+	playerID := connected.PlayerID
+	fmt.Printf("[x] Connected (player %s...) phase=%s\n", playerID[:8], connected.Phase)
 
 	// --- Submit dive plan ---
 	plan := protocol.DivePlan{
@@ -260,7 +255,7 @@ done:
 	fmt.Println("Summary:")
 	fmt.Println("  [x] Server started (embedded)")
 	fmt.Println("  [x] WebSocket connection")
-	fmt.Println("  [x] Session create → PLANNING")
+	fmt.Println("  [x] Connect → PLANNING")
 	fmt.Println("  [x] Plan submit + lock → DIVING")
 	fmt.Println("  [x] Real-time ticks with buoyancy physics")
 	fmt.Printf("  [x] AI diver reached %.1fm (target %.0fm)\n", maxDepth, targetDepth)

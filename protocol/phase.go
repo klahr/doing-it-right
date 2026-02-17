@@ -4,7 +4,6 @@ package protocol
 type Phase string
 
 const (
-	PhaseLobby   Phase = "LOBBY"
 	PhasePlanning Phase = "PLANNING"
 	PhaseDiving   Phase = "DIVING"
 	PhaseDebrief  Phase = "DEBRIEF"

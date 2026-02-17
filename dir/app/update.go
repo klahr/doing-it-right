@@ -9,7 +9,6 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/dir/views/connect"
 	"git.sr.ht/~klahr/doing-it-right/dir/views/debrief"
 	"git.sr.ht/~klahr/doing-it-right/dir/views/diving"
-	"git.sr.ht/~klahr/doing-it-right/dir/views/lobby"
 	"git.sr.ht/~klahr/doing-it-right/dir/views/planning"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 )
@@ -30,7 +29,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		m.connect.SetSize(msg.Width, msg.Height)
 		gh := gameViewHeight(msg.Height)
-		m.lobby.SetSize(msg.Width, gh)
 		m.planning.SetSize(msg.Width, gh)
 		m.diving.SetSize(msg.Width, gh)
 		m.debrief.SetSize(msg.Width, gh)
@@ -41,21 +39,49 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.embeddedServer = msg.server
 			m.ownsSrv = true
 		}
-		m.playerID = msg.info.PlayerID
-		m.isHost = msg.isHost
-		m.sessionCode = msg.info.SessionCode
-		m.reconnectToken = msg.info.ReconnectToken
+		m.playerID = msg.playerID
 		m.connected = true
 
 		// Persist name for next session
 		m.saveData.PlayerName = msg.displayName
 		m.saveData.Save()
 
-		m.lobby = lobby.New(msg.info.SessionCode, msg.info.PlayerID, msg.isHost, msg.info.Players)
-		m.lobby.SetSize(m.width, gameViewHeight(m.height))
-		m.diving.SetPlayerID(msg.info.PlayerID)
-		m.view = ViewLobby
-		return m, tea.Batch(listenCmd(m.client), m.lobby.Init())
+		m.diving.SetPlayerID(msg.playerID)
+
+		// Go directly to the phase the server reported
+		switch msg.phase {
+		case protocol.PhasePlanning:
+			players := []protocol.PlayerInfo{{
+				ID:          msg.playerID,
+				DisplayName: msg.displayName,
+				IsHost:      true,
+				IsReady:     false,
+				IsConnected: true,
+			}}
+			m.planning.Init(msg.playerID, true, msg.scenario, players)
+			m.planning.SetSize(m.width, gameViewHeight(m.height))
+			if msg.plan != nil {
+				m.planning.SetPlan(*msg.plan)
+			}
+			m.view = ViewPlanning
+			return m, tea.Batch(
+				listenCmd(m.client),
+				m.sendCmd(protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{Plan: m.planning.Plan}),
+			)
+		case protocol.PhaseDiving:
+			if msg.plan != nil {
+				m.planning.SetPlan(*msg.plan)
+			}
+			m.startDivingView()
+			return m, listenCmd(m.client)
+		case protocol.PhaseDebrief:
+			m.view = ViewDebrief
+			return m, listenCmd(m.client)
+		}
+
+		// Fallback: planning
+		m.view = ViewPlanning
+		return m, listenCmd(m.client)
 
 	case ConnErrorMsg:
 		if m.view == ViewConnect && m.connected {
@@ -71,13 +97,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ServerMsg:
 		var serverCmd tea.Cmd
 		m, serverCmd = m.handleServerMsg(msg.Envelope)
-		// Auto-start solo lobby once server confirms ready
-		var extra tea.Cmd
-		if m.view == ViewLobby && m.isHost && len(m.lobby.Players) == 1 && m.lobby.AllReady() {
-			extra = m.sendCmd(protocol.TypeStartGame, protocol.StartGameMsg{})
-		}
 		// Keep listening
-		return m, tea.Batch(listenCmd(m.client), serverCmd, extra)
+		return m, tea.Batch(listenCmd(m.client), serverCmd)
 	}
 
 	// Route to active view
@@ -88,17 +109,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Check if connect view emitted a ConnectRequest
 		if req, ok := msg.(connect.ConnectRequest); ok {
 			return m, connectCmd(m.embeddedServer, req)
-		}
-		return m, cmd
-
-	case ViewLobby:
-		m.lobby, cmd = m.lobby.Update(msg)
-		// Handle lobby actions
-		switch msg.(type) {
-		case lobby.ToggleReadyMsg:
-			return m, m.sendToggleReady(m.lobby.Players)
-		case lobby.StartGameMsg:
-			return m, m.sendCmd(protocol.TypeStartGame, protocol.StartGameMsg{})
 		}
 		return m, cmd
 
@@ -152,8 +162,6 @@ func (m Model) returnToConnect() Model {
 	m.client = nil
 	m.ownsSrv = false
 	m.connected = false
-	m.sessionCode = ""
-	m.reconnectToken = ""
 
 	c := connect.New()
 	c.SetSaveData(m.saveData)
@@ -173,38 +181,9 @@ func (m *Model) startDivingView() {
 
 func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 	switch env.Type {
-	case protocol.TypePlayerJoined:
-		var msg protocol.PlayerJoinedMsg
-		json.Unmarshal(env.Payload, &msg)
-		m.lobby.UpdatePlayer(msg.Player)
-		m.planning.UpdatePlayer(msg.Player)
-
-	case protocol.TypePlayerLeft:
-		var msg protocol.PlayerLeftMsg
-		json.Unmarshal(env.Payload, &msg)
-		m.lobby.RemovePlayer(msg.PlayerID)
-		m.planning.RemovePlayer(msg.PlayerID)
-
-	case protocol.TypePlayerReconnected:
-		var msg protocol.PlayerReconnectedMsg
-		json.Unmarshal(env.Payload, &msg)
-		for i, p := range m.lobby.Players {
-			if p.ID == msg.PlayerID {
-				m.lobby.Players[i].IsConnected = true
-				break
-			}
-		}
-		for i, p := range m.planning.Players {
-			if p.ID == msg.PlayerID {
-				m.planning.Players[i].IsConnected = true
-				break
-			}
-		}
-
 	case protocol.TypeReadyState:
 		var msg protocol.ReadyStateMsg
 		json.Unmarshal(env.Payload, &msg)
-		m.lobby.SetReady(msg.PlayerID, msg.Ready)
 		m.planning.SetReady(msg.PlayerID, msg.Ready)
 
 	case protocol.TypePhaseChanged:
@@ -212,10 +191,8 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 		json.Unmarshal(env.Payload, &msg)
 		switch msg.Phase {
 		case protocol.PhasePlanning:
-			m.planning.Init(m.playerID, m.isHost, msg.Scenario, m.lobby.Players)
 			m.planning.SetSize(m.width, gameViewHeight(m.height))
 			m.view = ViewPlanning
-			// Send the initial plan (with seeded segments) to the server
 			return m, m.sendCmd(protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{Plan: m.planning.Plan})
 		case protocol.PhaseDiving:
 			m.startDivingView()
@@ -226,7 +203,7 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 	case protocol.TypePlanUpdated:
 		var msg protocol.PlanUpdatedMsg
 		json.Unmarshal(env.Payload, &msg)
-		// Only update if it came from another player
+		// Only update if it came from another connection
 		if msg.PlayerID != m.playerID {
 			m.planning.SetPlan(msg.Plan)
 		}
@@ -263,16 +240,13 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 	case protocol.TypeStateSync:
 		var msg protocol.StateSyncMsg
 		json.Unmarshal(env.Payload, &msg)
-		m.lobby.Players = msg.Players
 		if msg.Scenario != nil {
-			m.planning.Init(m.playerID, m.isHost, msg.Scenario, msg.Players)
+			m.planning.Init(m.playerID, true, msg.Scenario, msg.Players)
 		}
 		if msg.Plan != nil {
 			m.planning.SetPlan(*msg.Plan)
 		}
 		switch msg.Phase {
-		case protocol.PhaseLobby:
-			m.view = ViewLobby
 		case protocol.PhasePlanning:
 			m.view = ViewPlanning
 		case protocol.PhaseDiving:
@@ -286,8 +260,6 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 		json.Unmarshal(env.Payload, &msg)
 		errStr := msg.Code + ": " + msg.Message
 		switch m.view {
-		case ViewLobby:
-			m.lobby.SetError(errStr)
 		case ViewConnect:
 			m.connect.SetError(errStr)
 		case ViewPlanning:
