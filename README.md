@@ -5,6 +5,8 @@ execute them turn-by-turn, and debrief the results.
 
 Go simulation engine with a terminal UI client built on [Bubble Tea](https://github.com/charmbracelet/bubbletea). The server runs embedded inside the client process.
 
+![Diving view](screenshot.png)
+
 ## Architecture
 
 Three Go modules with a shared protocol:
