@@ -64,11 +64,20 @@ func (m *Model) SetPlayerID(id string) {
 	m.playerID = id
 }
 
-// SetPlan sets the dive plan for rendering the slate.
+// SetPlan sets the dive plan for rendering the slate and resets all dive state.
 func (m *Model) SetPlan(plan protocol.DivePlan) {
 	m.plan = &plan
 	m.activeSegment = 0
+	m.safetyTimeMin = 0
+	m.safetySkipped = false
+	m.lastRunTimeMin = 0
+	m.wingInput = 0
+	m.tick = 0
+	m.divers = nil
+	m.pendingGas = -1
 	// Extract safety stop parameters from plan
+	m.safetyDepthM = 0
+	m.safetyDurMin = 0
 	for _, seg := range plan.Segments {
 		if seg.Type == protocol.SegSafety {
 			m.safetyDepthM = seg.DepthM

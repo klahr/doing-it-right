@@ -69,14 +69,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case ServerMsg:
-		m = m.handleServerMsg(msg.Envelope)
+		var serverCmd tea.Cmd
+		m, serverCmd = m.handleServerMsg(msg.Envelope)
 		// Auto-start solo lobby once server confirms ready
 		var extra tea.Cmd
 		if m.view == ViewLobby && m.isHost && len(m.lobby.Players) == 1 && m.lobby.AllReady() {
 			extra = m.sendCmd(protocol.TypeStartGame, protocol.StartGameMsg{})
 		}
 		// Keep listening
-		return m, tea.Batch(listenCmd(m.client), extra)
+		return m, tea.Batch(listenCmd(m.client), serverCmd, extra)
 	}
 
 	// Route to active view
@@ -170,7 +171,7 @@ func (m *Model) startDivingView() {
 	m.view = ViewDiving
 }
 
-func (m Model) handleServerMsg(env protocol.Envelope) Model {
+func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 	switch env.Type {
 	case protocol.TypePlayerJoined:
 		var msg protocol.PlayerJoinedMsg
@@ -214,6 +215,8 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 			m.planning.Init(m.playerID, m.isHost, msg.Scenario, m.lobby.Players)
 			m.planning.SetSize(m.width, gameViewHeight(m.height))
 			m.view = ViewPlanning
+			// Send the initial plan (with seeded segments) to the server
+			return m, m.sendCmd(protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{Plan: m.planning.Plan})
 		case protocol.PhaseDiving:
 			m.startDivingView()
 		case protocol.PhaseDebrief:
@@ -292,7 +295,7 @@ func (m Model) handleServerMsg(env protocol.Envelope) Model {
 		}
 	}
 
-	return m
+	return m, nil
 }
 
 func (m Model) sendToggleReady(players []protocol.PlayerInfo) tea.Cmd {
