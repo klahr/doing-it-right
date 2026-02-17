@@ -14,7 +14,7 @@ type Session struct {
 	mu       sync.RWMutex
 	Phase    protocol.Phase
 	Player   Player
-	conns    []*transport.Conn
+	conns    []transport.Sender
 	Plan     *protocol.DivePlan
 	Scenario *protocol.Scenario
 	TimeScale int // simulation speed multiplier (1 = normal)
@@ -31,16 +31,16 @@ func NewSession(log *slog.Logger) *Session {
 	}
 }
 
-// AddConn adds a WebSocket connection to the session.
-func (s *Session) AddConn(conn *transport.Conn) {
+// AddConn adds a connection to the session.
+func (s *Session) AddConn(conn transport.Sender) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.conns = append(s.conns, conn)
 	s.log.Debug("connection added", "count", len(s.conns))
 }
 
-// RemoveConn removes a WebSocket connection from the session.
-func (s *Session) RemoveConn(conn *transport.Conn) {
+// RemoveConn removes a connection from the session.
+func (s *Session) RemoveConn(conn transport.Sender) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, c := range s.conns {
@@ -86,7 +86,7 @@ func (s *Session) Broadcast(ctx context.Context, msgType string, payload any) {
 // BroadcastEnvelope sends a pre-built envelope to all connections.
 func (s *Session) BroadcastEnvelope(ctx context.Context, env protocol.Envelope) {
 	s.mu.RLock()
-	conns := make([]*transport.Conn, len(s.conns))
+	conns := make([]transport.Sender, len(s.conns))
 	copy(conns, s.conns)
 	s.mu.RUnlock()
 

@@ -35,7 +35,7 @@ func (h *Handler) Reset() {
 }
 
 // HandleMessage processes a message from a connection.
-func (h *Handler) HandleMessage(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
+func (h *Handler) HandleMessage(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
 	switch sess.GetPhase() {
 	case protocol.PhasePlanning:
 		return h.handlePlanning(ctx, sess, conn, env)
@@ -48,7 +48,7 @@ func (h *Handler) HandleMessage(ctx context.Context, sess *session.Session, conn
 	}
 }
 
-func (h *Handler) handleChat(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
+func (h *Handler) handleChat(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
 	msg, err := transport.ParsePayload[protocol.ChatMsg](env)
 	if err != nil {
 		return sendError(ctx, conn, "invalid_payload", err.Error())
@@ -62,11 +62,11 @@ func (h *Handler) handleChat(ctx context.Context, sess *session.Session, conn *t
 }
 
 // sendMsg sends a typed message to a single connection.
-func sendMsg(ctx context.Context, conn *transport.Conn, msgType string, payload any) error {
+func sendMsg(ctx context.Context, conn transport.Sender, msgType string, payload any) error {
 	return conn.WriteMessage(ctx, msgType, payload)
 }
 
 // sendError sends an error message to a single connection.
-func sendError(ctx context.Context, conn *transport.Conn, code, message string) error {
+func sendError(ctx context.Context, conn transport.Sender, code, message string) error {
 	return conn.WriteError(ctx, code, message)
 }

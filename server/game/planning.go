@@ -8,7 +8,7 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
-func (h *Handler) handlePlanning(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
+func (h *Handler) handlePlanning(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
 	switch env.Type {
 	case protocol.TypeUpdatePlan:
 		msg, err := transport.ParsePayload[protocol.UpdatePlanMsg](env)

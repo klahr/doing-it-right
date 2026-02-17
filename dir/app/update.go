@@ -34,17 +34,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.debrief.SetSize(msg.Width, gh)
 
 	case connectedResult:
-		m.client = msg.client
-		if msg.ownsSrv {
-			m.embeddedServer = msg.server
-			m.ownsSrv = true
+		if m.connected {
+			// Already connected (race between observeCmd and manual connect).
+			// Discard the duplicate.
+			if msg.game != nil {
+				msg.game.Disconnect(msg.chanConn)
+			}
+			msg.chanConn.Close()
+			return m, nil
 		}
+
+		m.game = msg.game
+		m.chanConn = msg.chanConn
+		m.ownsSrv = msg.ownsGame
 		m.playerID = msg.playerID
 		m.connected = true
 
-		// Persist name for next session
-		m.saveData.PlayerName = msg.displayName
-		m.saveData.Save()
+		// Persist name for next session (skip for observe-mode auto-join)
+		if msg.displayName != "" {
+			m.saveData.PlayerName = msg.displayName
+			m.saveData.Save()
+		}
 
 		m.diving.SetPlayerID(msg.playerID)
 
@@ -65,7 +75,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.view = ViewPlanning
 			return m, tea.Batch(
-				listenCmd(m.client),
+				listenCmd(m.chanConn),
 				m.sendCmd(protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{Plan: m.planning.Plan}),
 			)
 		case protocol.PhaseDiving:
@@ -73,22 +83,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.planning.SetPlan(*msg.plan)
 			}
 			m.startDivingView()
-			return m, listenCmd(m.client)
+			return m, listenCmd(m.chanConn)
 		case protocol.PhaseDebrief:
 			m.view = ViewDebrief
-			return m, listenCmd(m.client)
+			return m, listenCmd(m.chanConn)
 		}
 
 		// Fallback: planning
 		m.view = ViewPlanning
-		return m, listenCmd(m.client)
+		return m, listenCmd(m.chanConn)
 
 	case ConnErrorMsg:
-		if m.view == ViewConnect && m.connected {
-			errStr := "connection failed"
-			if msg.Err != nil {
-				errStr = msg.Err.Error()
+		if !m.connected {
+			// Not connected yet — this is from observeCmd or a failed connect.
+			// Don't show on splash screen; just re-launch observe if available.
+			if m.game != nil {
+				return m, observeCmd(m.game)
 			}
+			return m, nil
+		}
+		errStr := "connection failed"
+		if msg.Err != nil {
+			errStr = msg.Err.Error()
+		}
+		if m.view == ViewConnect {
 			m.connect.SetError(errStr)
 		}
 		m.connected = false
@@ -98,7 +116,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var serverCmd tea.Cmd
 		m, serverCmd = m.handleServerMsg(msg.Envelope)
 		// Keep listening
-		return m, tea.Batch(listenCmd(m.client), serverCmd)
+		return m, tea.Batch(listenCmd(m.chanConn), serverCmd)
 	}
 
 	// Route to active view
@@ -108,7 +126,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.connect, cmd = m.connect.Update(msg)
 		// Check if connect view emitted a ConnectRequest
 		if req, ok := msg.(connect.ConnectRequest); ok {
-			return m, connectCmd(m.embeddedServer, req)
+			return m, connectCmd(m.game, req)
 		}
 		return m, cmd
 
@@ -142,7 +160,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.debrief, cmd = m.debrief.Update(msg)
 		// Handle continue → return to connect screen
 		if _, ok := msg.(debrief.ContinueMsg); ok {
-			return m.returnToConnect(), nil
+			m = m.returnToConnect()
+			if m.game != nil {
+				return m, observeCmd(m.game)
+			}
+			return m, nil
 		}
 		return m, cmd
 	}
@@ -152,14 +174,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // returnToConnect resets state and returns to the connect screen.
 func (m Model) returnToConnect() Model {
-	if m.client != nil {
-		m.client.Close()
+	if m.chanConn != nil {
+		if m.game != nil {
+			m.game.Disconnect(m.chanConn)
+		}
+		m.chanConn.Close()
+		m.chanConn = nil
 	}
-	if m.ownsSrv && m.embeddedServer != nil {
-		m.embeddedServer.Stop()
-		m.embeddedServer = nil
+	if m.ownsSrv {
+		// Game was created in-process without -addr; just drop the reference.
+		m.game = nil
 	}
-	m.client = nil
+	// If -addr was used, m.game stays set (shared with the Server).
 	m.ownsSrv = false
 	m.connected = false
 
@@ -281,13 +307,19 @@ func (m Model) sendToggleReady(players []protocol.PlayerInfo) tea.Cmd {
 	return m.sendCmd(protocol.TypeSetReady, protocol.SetReadyMsg{Ready: ready})
 }
 
-// sendCmd wraps a protocol message as a tea.Cmd that sends it to the server.
+// sendCmd wraps a protocol message as a tea.Cmd that sends it to the game directly.
 func (m Model) sendCmd(msgType string, payload any) tea.Cmd {
-	if m.client == nil {
+	if m.game == nil || m.chanConn == nil {
 		return nil
 	}
+	g := m.game
+	ch := m.chanConn
 	return func() tea.Msg {
-		m.client.Send(context.Background(), msgType, payload)
+		env, err := protocol.MakeEnvelope(msgType, payload)
+		if err != nil {
+			return nil
+		}
+		g.HandleMessage(context.Background(), ch, env)
 		return nil
 	}
 }

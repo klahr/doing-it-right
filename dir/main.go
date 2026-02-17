@@ -51,8 +51,13 @@ func main() {
 		return
 	}
 
+	var opts []app.Option
+	if srv != nil {
+		opts = append(opts, app.WithServer(srv))
+	}
+
 	p := tea.NewProgram(
-		app.New(app.WithServer(srv)),
+		app.New(opts...),
 		tea.WithAltScreen(),
 	)
 

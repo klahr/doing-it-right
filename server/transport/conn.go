@@ -11,6 +11,14 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 )
 
+// Sender is the transport-agnostic interface for sending messages to a client.
+// Both *Conn (WebSocket) and *ChanConn (in-process channel) satisfy it.
+type Sender interface {
+	WriteMessage(ctx context.Context, msgType string, payload any) error
+	WriteEnvelope(ctx context.Context, env protocol.Envelope) error
+	WriteError(ctx context.Context, code, message string) error
+}
+
 // Conn wraps a WebSocket connection with JSON read/write helpers.
 type Conn struct {
 	ws     *websocket.Conn

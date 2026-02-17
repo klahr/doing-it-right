@@ -86,7 +86,7 @@ func (h *Handler) runTicker(ctx context.Context, sess *session.Session, state *d
 	}
 }
 
-func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
+func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
 	switch env.Type {
 	case protocol.TypeSetRate:
 		return h.handleSetRate(ctx, sess, conn, env)
@@ -118,7 +118,7 @@ func (h *Handler) getDiveState() *diveState {
 	return h.dive
 }
 
-func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
+func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
 	msg, err := transport.ParsePayload[protocol.SetRateMsg](env)
 	if err != nil {
 		return sendError(ctx, conn, "invalid_payload", err.Error())
@@ -131,7 +131,7 @@ func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, conn
 	return nil
 }
 
-func (h *Handler) handleCommand(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
+func (h *Handler) handleCommand(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
 	msg, err := transport.ParsePayload[protocol.CommandMsg](env)
 	if err != nil {
 		return sendError(ctx, conn, "invalid_payload", err.Error())

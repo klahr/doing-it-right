@@ -8,7 +8,7 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
-func (h *Handler) handleDebrief(ctx context.Context, sess *session.Session, conn *transport.Conn, env protocol.Envelope) error {
+func (h *Handler) handleDebrief(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
 	switch env.Type {
 	case protocol.TypeChat:
 		return h.handleChat(ctx, sess, conn, env)

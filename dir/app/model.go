@@ -2,15 +2,12 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-
-	tea "github.com/charmbracelet/bubbletea"
-
 	"io"
 	"log/slog"
 
-	"git.sr.ht/~klahr/doing-it-right/dir/net"
+	tea "github.com/charmbracelet/bubbletea"
+
 	"git.sr.ht/~klahr/doing-it-right/dir/save"
 	"git.sr.ht/~klahr/doing-it-right/dir/views/connect"
 	"git.sr.ht/~klahr/doing-it-right/dir/views/debrief"
@@ -18,6 +15,7 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/dir/views/planning"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 	"git.sr.ht/~klahr/doing-it-right/server/hosted"
+	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
 // ViewState tracks which view is active.
@@ -58,12 +56,13 @@ func clientMissions() []missionMeta {
 
 // Model is the root Bubble Tea model.
 type Model struct {
-	view           ViewState
-	client         *net.Client
-	embeddedServer *hosted.Server
-	ownsSrv        bool // true if we started the server (should stop on disconnect)
-	playerID       string
-	saveData       save.SaveData
+	view     ViewState
+	game     *hosted.Game
+	chanConn *transport.ChanConn
+	ownsSrv  bool           // true if we started the server (should stop on disconnect)
+	server   *hosted.Server // non-nil when -addr was used (keeps WS endpoint alive)
+	playerID string
+	saveData save.SaveData
 
 	connect  connect.Model
 	planning planning.Model
@@ -82,7 +81,8 @@ type Option func(*Model)
 // WithServer sets a pre-started embedded server to reuse for all connections.
 func WithServer(srv *hosted.Server) Option {
 	return func(m *Model) {
-		m.embeddedServer = srv
+		m.server = srv
+		m.game = srv.Game
 	}
 }
 
@@ -137,24 +137,37 @@ func buildMissionOptions(sd save.SaveData) []connect.MissionOption {
 }
 
 func (m Model) Init() tea.Cmd {
-	// When a server is pre-started (-addr), auto-connect with defaults
-	if m.embeddedServer != nil {
-		name := m.saveData.PlayerName
-		if name == "" {
-			name = "Diver"
-		}
-		return connectCmd(m.embeddedServer, connect.ConnectRequest{
-			DisplayName: name,
-			ScenarioID:  "default",
-		})
+	cmds := []tea.Cmd{m.connect.Init()}
+	if m.game != nil {
+		cmds = append(cmds, observeCmd(m.game))
 	}
-	return m.connect.Init()
+	return tea.Batch(cmds...)
 }
 
-// listenCmd blocks on reading from the server and returns each message as a tea.Msg.
-func listenCmd(client *net.Client) tea.Cmd {
+// observeCmd blocks until a WS client creates a session, then auto-joins it.
+func observeCmd(g *hosted.Game) tea.Cmd {
 	return func() tea.Msg {
-		env, err := client.Recv(context.Background())
+		ch := transport.NewChanConn(256)
+		connected, err := g.Observe(context.Background(), ch)
+		if err != nil {
+			ch.Close()
+			return ConnErrorMsg{Err: err}
+		}
+		return connectedResult{
+			game:     g,
+			chanConn: ch,
+			playerID: connected.PlayerID,
+			phase:    connected.Phase,
+			scenario: connected.Scenario,
+			plan:     connected.Plan,
+		}
+	}
+}
+
+// listenCmd blocks on reading from the ChanConn and returns each message as a tea.Msg.
+func listenCmd(ch *transport.ChanConn) tea.Cmd {
+	return func() tea.Msg {
+		env, err := ch.Recv(context.Background())
 		if err != nil {
 			return ConnErrorMsg{Err: err}
 		}
@@ -162,30 +175,20 @@ func listenCmd(client *net.Client) tea.Cmd {
 	}
 }
 
-// connectCmd starts an embedded server (or reuses an existing one), dials it,
-// sends the connect message, reads the response.
-func connectCmd(existing *hosted.Server, req connect.ConnectRequest) tea.Cmd {
+// connectCmd creates an in-process Game (if needed), opens a ChanConn, and connects directly.
+func connectCmd(existing *hosted.Game, req connect.ConnectRequest) tea.Cmd {
 	return func() tea.Msg {
-		srv := existing
-		if srv == nil {
+		g := existing
+		ownsGame := false
+		if g == nil {
 			silentLog := slog.New(slog.NewTextHandler(io.Discard, nil))
-			var err error
-			srv, err = hosted.Start(silentLog)
-			if err != nil {
-				return ConnErrorMsg{Err: fmt.Errorf("start server: %w", err)}
-			}
+			g = hosted.NewGame(silentLog)
+			ownsGame = true
 		}
 
-		addr := "ws://" + srv.Addr + "/ws"
-		client := net.New(addr)
-		if err := client.Dial(context.Background()); err != nil {
-			if existing == nil {
-				srv.Stop()
-			}
-			return ConnErrorMsg{Err: err}
-		}
-
+		ch := transport.NewChanConn(256)
 		ctx := context.Background()
+
 		connectMsg := protocol.ConnectMsg{
 			DisplayName: req.DisplayName,
 		}
@@ -197,55 +200,31 @@ func connectCmd(existing *hosted.Server, req connect.ConnectRequest) tea.Cmd {
 				connectMsg.ScenarioID = "default"
 			}
 		}
-		cleanup := func() {
-			client.Close()
-			if existing == nil {
-				srv.Stop()
-			}
-		}
 
-		if err := client.Send(ctx, protocol.TypeConnect, connectMsg); err != nil {
-			cleanup()
-			return ConnErrorMsg{Err: err}
-		}
-
-		env, err := client.Recv(ctx)
+		connected, err := g.Connect(ctx, ch, connectMsg)
 		if err != nil {
-			cleanup()
-			return ConnErrorMsg{Err: err}
+			ch.Close()
+			return ConnErrorMsg{Err: fmt.Errorf("connect: %w", err)}
 		}
 
-		switch env.Type {
-		case protocol.TypeConnected:
-			var msg protocol.ConnectedMsg
-			json.Unmarshal(env.Payload, &msg)
-			return connectedResult{
-				client:      client,
-				server:      srv,
-				ownsSrv:     existing == nil,
-				playerID:    msg.PlayerID,
-				phase:       msg.Phase,
-				scenario:    msg.Scenario,
-				plan:        msg.Plan,
-				displayName: req.DisplayName,
-			}
-		case protocol.TypeError:
-			var errMsg protocol.ErrorMsg
-			json.Unmarshal(env.Payload, &errMsg)
-			cleanup()
-			return ConnErrorMsg{Err: fmt.Errorf("%s: %s", errMsg.Code, errMsg.Message)}
-		default:
-			cleanup()
-			return ConnErrorMsg{Err: fmt.Errorf("unexpected response: %s", env.Type)}
+		return connectedResult{
+			game:        g,
+			chanConn:    ch,
+			ownsGame:    ownsGame,
+			playerID:    connected.PlayerID,
+			phase:       connected.Phase,
+			scenario:    connected.Scenario,
+			plan:        connected.Plan,
+			displayName: req.DisplayName,
 		}
 	}
 }
 
-// connectedResult is an internal message carrying the client + session info.
+// connectedResult is an internal message carrying the game + channel + session info.
 type connectedResult struct {
-	client      *net.Client
-	server      *hosted.Server
-	ownsSrv     bool // true if we started the server and should stop it on disconnect
+	game        *hosted.Game
+	chanConn    *transport.ChanConn
+	ownsGame    bool // true if we created the Game (no -addr) and should discard on disconnect
 	playerID    string
 	phase       protocol.Phase
 	scenario    *protocol.Scenario
