@@ -58,7 +58,8 @@ type Model struct {
 	availableGear []protocol.GearPreset
 	gasCursor     int
 	slateCursor   int
-	slateCol      int // 0=type, 1=depth, 2=time, 3=gas
+	slateCol      int  // 0=type, 1=depth, 2=time, 3=gas
+	slateEditing  bool // true when editing a cell value
 	err           string
 	width         int
 	height        int
@@ -139,6 +140,21 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
+	if m.slateEditing {
+		switch msg.String() {
+		case "k", "up":
+			return m.adjustSlateField(1)
+		case "j", "down":
+			return m.adjustSlateField(-1)
+		case "enter", "esc":
+			m.slateEditing = false
+			return m, nil
+		case "ctrl+c":
+			return m, tea.Quit
+		}
+		return m, nil
+	}
+
 	switch msg.String() {
 	case "ctrl+c":
 		return m, tea.Quit
@@ -258,6 +274,35 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 			return m.removeSlateSegment()
 		case FocusGas:
 			return m.removeCylinder()
+		}
+		return m, nil
+
+	case "enter":
+		if m.focus == FocusSlate && len(m.Plan.Segments) > 0 {
+			m.slateEditing = true
+			return m, nil
+		}
+		return m, nil
+
+	case "K":
+		if m.focus == FocusSlate && m.slateCursor > 0 && len(m.Plan.Segments) > 1 {
+			i := m.slateCursor
+			m.Plan.Segments[i], m.Plan.Segments[i-1] = m.Plan.Segments[i-1], m.Plan.Segments[i]
+			m.slateCursor--
+			m = m.propagateGas()
+			plan := m.Plan
+			return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
+		}
+		return m, nil
+
+	case "J":
+		if m.focus == FocusSlate && m.slateCursor < len(m.Plan.Segments)-1 && len(m.Plan.Segments) > 1 {
+			i := m.slateCursor
+			m.Plan.Segments[i], m.Plan.Segments[i+1] = m.Plan.Segments[i+1], m.Plan.Segments[i]
+			m.slateCursor++
+			m = m.propagateGas()
+			plan := m.Plan
+			return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 		}
 		return m, nil
 
@@ -430,6 +475,7 @@ func (m Model) addSlateSegment() (Model, tea.Cmd) {
 		m.Plan.Segments = append(m.Plan.Segments[:idx], append([]protocol.PlanSegment{seg}, m.Plan.Segments[idx:]...)...)
 		m.slateCursor = idx
 	}
+	m = m.propagateGas()
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 }
@@ -446,8 +492,26 @@ func (m Model) removeSlateSegment() (Model, tea.Cmd) {
 	if m.slateCursor >= len(m.Plan.Segments) {
 		m.slateCursor = len(m.Plan.Segments) - 1
 	}
+	m = m.propagateGas()
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
+}
+
+// propagateGas ensures non-SWITCH segments inherit gas from the preceding
+// SWITCH (or from the first segment if no SWITCH precedes them).
+func (m Model) propagateGas() Model {
+	if len(m.Plan.Segments) == 0 {
+		return m
+	}
+	gas := m.Plan.Segments[0].Gas
+	for i := range m.Plan.Segments {
+		if m.Plan.Segments[i].Type == protocol.SegSwitch {
+			gas = m.Plan.Segments[i].Gas
+		} else {
+			m.Plan.Segments[i].Gas = gas
+		}
+	}
+	return m
 }
 
 func (m Model) adjustSlateField(dir int) (Model, tea.Cmd) {
@@ -483,12 +547,16 @@ func (m Model) adjustSlateField(dir int) (Model, tea.Cmd) {
 		if seg.DurMin < 0 {
 			seg.DurMin = 0
 		}
-	case 3: // gas cycles cylinders
+	case 3: // gas — only adjustable on first segment or SWITCH
+		if m.slateCursor != 0 && seg.Type != protocol.SegSwitch {
+			return m, nil
+		}
 		n := len(m.Plan.Cylinders)
 		if n > 0 {
 			seg.Gas = (seg.Gas + dir + n) % n
 		}
 	}
+	m = m.propagateGas()
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 }
@@ -677,7 +745,11 @@ func (m Model) viewPlan(width int) string {
 				cols := [4]string{typeStr, depthStr, durStr, gasStr}
 				for c := 0; c < 4; c++ {
 					if c == m.slateCol {
-						cols[c] = components.ActiveStyle.Render(cols[c])
+						if m.slateEditing {
+							cols[c] = components.ActiveStyle.Reverse(true).Render(cols[c])
+						} else {
+							cols[c] = components.ActiveStyle.Render(cols[c])
+						}
 					}
 				}
 				sb.WriteString(fmt.Sprintf("  %s%-7s  %5s  %5s %5s  %-7s\n", cursor, cols[0], cols[1], cols[2], runStr, cols[3]))
@@ -815,7 +887,11 @@ func (m Model) viewControls() string {
 	case FocusGear:
 		parts = append(parts, "←→: cycle gear")
 	case FocusSlate:
-		parts = append(parts, "↑↓: row  ←→: col  +/-: adjust  a: add  x: remove")
+		if m.slateEditing {
+			parts = append(parts, "↑↓: adjust  enter/esc: done")
+		} else {
+			parts = append(parts, "↑↓: row  ←→: col  enter: edit  +/-: adjust  a: add  x: del  J/K: move")
+		}
 	case FocusGas:
 		parts = append(parts, "↑↓: select  ←→: cycle  a: add  x: remove")
 	}

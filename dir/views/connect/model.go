@@ -45,6 +45,7 @@ type ConnectRequest struct {
 // Model is the connect screen model.
 type Model struct {
 	nameInput     textinput.Model
+	nameEditing   bool
 	diverWeightKg float64
 	sacRate       float64
 	mode          Mode
@@ -138,6 +139,22 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, nil
 		}
 
+		// When editing the name field, capture all keys except enter/esc
+		if m.mode == ModeSelect && m.nameEditing {
+			switch msg.String() {
+			case "ctrl+c":
+				return m, tea.Quit
+			case "enter", "esc":
+				m.nameEditing = false
+				m.updateFocus()
+				return m, nil
+			default:
+				var cmd tea.Cmd
+				m.nameInput, cmd = m.nameInput.Update(msg)
+				return m, cmd
+			}
+		}
+
 		switch msg.String() {
 		case "ctrl+c":
 			return m, tea.Quit
@@ -162,9 +179,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 				return m, nil
 			}
-			if m.mode == ModeSelect && m.focusIndex == 3 {
-				if m.missionCursor > 0 {
+			if m.mode == ModeSelect {
+				if m.focusIndex == 3 && m.missionCursor > 0 {
 					m.missionCursor--
+				} else if m.focusIndex == 3 && m.missionCursor == 0 {
+					m.focusIndex = 2
+				} else if m.focusIndex > 0 {
+					m.focusIndex--
 				}
 				return m, nil
 			}
@@ -175,8 +196,10 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 				return m, nil
 			}
-			if m.mode == ModeSelect && m.focusIndex == 3 {
-				if m.missionCursor < len(m.missions)-1 {
+			if m.mode == ModeSelect {
+				if m.focusIndex < 3 {
+					m.focusIndex++
+				} else if m.focusIndex == 3 && m.missionCursor < len(m.missions)-1 {
 					m.missionCursor++
 				}
 				return m, nil
@@ -220,6 +243,11 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				return m, nil
 			}
 		case "enter":
+			if m.mode == ModeSelect && m.focusIndex == 0 {
+				m.nameEditing = true
+				m.updateFocus()
+				return m, m.nameInput.Focus()
+			}
 			return m.handleEnter()
 		}
 
@@ -233,7 +261,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	var cmd tea.Cmd
-	if m.focusIndex == 0 {
+	if m.nameEditing {
 		m.nameInput, cmd = m.nameInput.Update(msg)
 	}
 	return m, cmd
@@ -258,7 +286,7 @@ func (m *Model) cycleFocus(reverse bool) Model {
 
 func (m *Model) updateFocus() {
 	m.nameInput.Blur()
-	if m.focusIndex == 0 {
+	if m.nameEditing {
 		m.nameInput.Focus()
 	}
 }
@@ -422,12 +450,23 @@ func (m Model) View() string {
 		subtitle := components.SubtleStyle.Render("Technical diving simulator")
 		missionList := m.viewMissionList()
 
-		nameLine := fmt.Sprintf("  %-10s %s", "Name", m.nameInput.View())
+		nameValue := m.nameInput.Value()
+		if nameValue == "" {
+			nameValue = components.SubtleStyle.Render("(no name)")
+		}
+
+		var nameLine string
+		if m.nameEditing {
+			nameLine = fmt.Sprintf("> %-10s %s", "Name", m.nameInput.View())
+		} else if m.focusIndex == 0 {
+			nameLine = fmt.Sprintf("> %-10s %s  %s", "Name", nameValue, components.SubtleStyle.Render("(enter to edit)"))
+		} else {
+			nameLine = fmt.Sprintf("  %-10s %s", "Name", nameValue)
+		}
+
 		weightLine := fmt.Sprintf("  %-10s %.0f kg", "Weight", m.diverWeightKg)
 		sacLine := fmt.Sprintf("  %-10s %.0f L/min", "SAC Rate", m.sacRate)
 		switch m.focusIndex {
-		case 0:
-			nameLine = fmt.Sprintf("> %-10s %s", "Name", m.nameInput.View())
 		case 1:
 			weightLine = components.ActiveStyle.Render(fmt.Sprintf("> %-10s %.0f kg", "Weight", m.diverWeightKg)) +
 				"  " + components.SubtleStyle.Render("←→")
@@ -441,7 +480,7 @@ func (m Model) View() string {
 			title, subtitle,
 			nameLine, weightLine, sacLine,
 			missionList,
-			components.SubtleStyle.Render("enter: start  tab: next  ↑↓: mission  esc: back"),
+			components.SubtleStyle.Render("↑↓: field  ←→: adjust  enter: select  esc: back"),
 		)
 	case ModeFreeDive:
 		content = m.viewFreeDive()
