@@ -58,7 +58,7 @@ type Model struct {
 	availableGear []protocol.GearPreset
 	gasCursor     int
 	slateCursor   int
-	slateCol      int // 0=depth, 1=time, 2=gas
+	slateCol      int // 0=type, 1=depth, 2=time, 3=gas
 	err           string
 	width         int
 	height        int
@@ -192,7 +192,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		case FocusGear:
 			return m.cycleGear(1)
 		case FocusSlate:
-			if m.slateCol < 2 {
+			if m.slateCol < 3 {
 				m.slateCol++
 			}
 			return m, nil
@@ -417,7 +417,7 @@ func (m Model) addSlateSegment() (Model, tea.Cmd) {
 		gas = m.Plan.Segments[m.slateCursor].Gas
 	}
 	seg := protocol.PlanSegment{
-		Type:   protocol.SegBottom,
+		Type:   protocol.SegStop,
 		DepthM: depth,
 		DurMin: 1,
 		Gas:    gas,
@@ -459,7 +459,18 @@ func (m Model) adjustSlateField(dir int) (Model, tea.Cmd) {
 	}
 	seg := &m.Plan.Segments[m.slateCursor]
 	switch m.slateCol {
-	case 0: // depth ±1m
+	case 0: // type cycles through SegmentTypes
+		types := protocol.SegmentTypes
+		cur := 0
+		for i, t := range types {
+			if t == seg.Type {
+				cur = i
+				break
+			}
+		}
+		cur = (cur + dir + len(types)) % len(types)
+		seg.Type = types[cur]
+	case 1: // depth ±1m
 		seg.DepthM += float64(dir)
 		if seg.DepthM < 0 {
 			seg.DepthM = 0
@@ -467,12 +478,12 @@ func (m Model) adjustSlateField(dir int) (Model, tea.Cmd) {
 		if m.Scenario != nil && seg.DepthM > m.Scenario.MaxDepthM {
 			seg.DepthM = m.Scenario.MaxDepthM
 		}
-	case 1: // time ±1min
+	case 2: // time ±1min
 		seg.DurMin += float64(dir)
 		if seg.DurMin < 0 {
 			seg.DurMin = 0
 		}
-	case 2: // gas cycles cylinders
+	case 3: // gas cycles cylinders
 		n := len(m.Plan.Cylinders)
 		if n > 0 {
 			seg.Gas = (seg.Gas + dir + n) % n
@@ -641,13 +652,16 @@ func (m Model) viewPlan(width int) string {
 	if len(m.Plan.Segments) == 0 {
 		sb.WriteString(components.SubtleStyle.Render("  (no segments)") + "\n")
 	} else {
-		sb.WriteString(components.SubtleStyle.Render("  Type  Depth  Time  Gas") + "\n")
+		sb.WriteString(components.SubtleStyle.Render("  Type     Depth  Time   Run   Gas") + "\n")
 		sb.WriteString(components.SubtleStyle.Render("  " + strings.Repeat("─", width-4)) + "\n")
 
+		var runMin float64
 		for i, seg := range m.Plan.Segments {
+			runMin += seg.DurMin
 			typeStr := segTypeLabel(seg.Type)
 			depthStr := segDepthStr(seg)
 			durStr := segDurStr(seg)
+			runStr := fmtMMSS(runMin)
 			gasStr := "?"
 			if seg.Gas < len(m.Plan.Cylinders) {
 				gasStr = m.Plan.Cylinders[seg.Gas].GasMix.Label
@@ -660,15 +674,15 @@ func (m Model) viewPlan(width int) string {
 			}
 
 			if isActive {
-				cols := [3]string{depthStr, durStr, gasStr}
-				for c := 0; c < 3; c++ {
+				cols := [4]string{typeStr, depthStr, durStr, gasStr}
+				for c := 0; c < 4; c++ {
 					if c == m.slateCol {
 						cols[c] = components.ActiveStyle.Render(cols[c])
 					}
 				}
-				sb.WriteString(fmt.Sprintf("  %s%-3s  %5s  %4s  %-7s\n", cursor, typeStr, cols[0], cols[1], cols[2]))
+				sb.WriteString(fmt.Sprintf("  %s%-7s  %5s  %5s %5s  %-7s\n", cursor, cols[0], cols[1], cols[2], runStr, cols[3]))
 			} else {
-				sb.WriteString(fmt.Sprintf("  %s%-3s  %5s  %4s  %-7s\n", cursor, typeStr, depthStr, durStr, gasStr))
+				sb.WriteString(fmt.Sprintf("  %s%-7s  %5s  %5s %5s  %-7s\n", cursor, typeStr, depthStr, durStr, runStr, gasStr))
 			}
 		}
 	}
@@ -678,20 +692,14 @@ func (m Model) viewPlan(width int) string {
 
 func segTypeLabel(t protocol.SegmentType) string {
 	switch t {
-	case protocol.SegDescent:
-		return "DSC"
-	case protocol.SegBottom:
-		return "BOT"
-	case protocol.SegAscent:
-		return "ASC"
-	case protocol.SegDeco:
-		return "DEC"
-	case protocol.SegSafety:
-		return "SAF"
-	case protocol.SegSurface:
-		return "SFC"
-	case protocol.SegGas:
-		return "GAS"
+	case protocol.SegDescend:
+		return "DESCEND"
+	case protocol.SegStop:
+		return "STOP"
+	case protocol.SegAscend:
+		return "ASCEND"
+	case protocol.SegSwitch:
+		return "SWITCH"
 	default:
 		return "???"
 	}
@@ -699,18 +707,25 @@ func segTypeLabel(t protocol.SegmentType) string {
 
 func segDepthStr(seg protocol.PlanSegment) string {
 	switch seg.Type {
-	case protocol.SegDescent, protocol.SegAscent, protocol.SegSurface:
+	case protocol.SegDescend, protocol.SegAscend:
 		return fmt.Sprintf("→%2.0fm", seg.DepthM)
 	default:
 		return fmt.Sprintf("%3.0fm", seg.DepthM)
 	}
 }
 
+func fmtMMSS(durMin float64) string {
+	totalSec := int(durMin * 60)
+	m := totalSec / 60
+	s := totalSec % 60
+	return fmt.Sprintf("%02d:%02d", m, s)
+}
+
 func segDurStr(seg protocol.PlanSegment) string {
 	if seg.DurMin == 0 {
-		return "--"
+		return "  -- "
 	}
-	return fmt.Sprintf("%.0fm", seg.DurMin)
+	return fmtMMSS(seg.DurMin)
 }
 
 func (m Model) viewSidebar(width int) string {

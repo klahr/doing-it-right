@@ -258,10 +258,15 @@ func (g *Game) getOrCreateSession(msg protocol.ConnectMsg) *session.Session {
 	if diverWeight <= 0 {
 		diverWeight = protocol.DefaultDiverWeightKg
 	}
+	sacRate := msg.SACRate
+	if sacRate <= 0 {
+		sacRate = protocol.DefaultSACRate
+	}
 	sess.Player = session.Player{
 		ID:            newPlayerID(),
 		DisplayName:   msg.DisplayName,
 		DiverWeightKg: diverWeight,
+		SACRate:       sacRate,
 	}
 
 	g.session = sess

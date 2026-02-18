@@ -61,14 +61,14 @@ func MakeCylinder(p GasPreset) CylinderState {
 type SegmentType string
 
 const (
-	SegDescent SegmentType = "descent"
-	SegBottom  SegmentType = "bottom"
-	SegAscent  SegmentType = "ascent"
-	SegDeco    SegmentType = "deco"
-	SegSafety  SegmentType = "safety"
-	SegSurface SegmentType = "surface"
-	SegGas     SegmentType = "gas" // gas switch (0 duration)
+	SegDescend SegmentType = "descend" // go down
+	SegStop    SegmentType = "stop"    // stay at depth (bottom, deco, safety)
+	SegAscend  SegmentType = "ascend"  // go up (including to surface)
+	SegSwitch  SegmentType = "switch"  // change gas (0 duration)
 )
+
+// SegmentTypes lists available segment types for UI cycling.
+var SegmentTypes = []SegmentType{SegDescend, SegStop, SegAscend, SegSwitch}
 
 // PlanSegment is one row in the dive slate.
 type PlanSegment struct {
@@ -102,11 +102,11 @@ func (p *DivePlan) DefaultSegments() []PlanSegment {
 		bt = 20
 	}
 	return []PlanSegment{
-		{Type: SegDescent, DepthM: depth, DurMin: depth / 18.0, Gas: 0},
-		{Type: SegBottom, DepthM: depth, DurMin: bt, Gas: 0},
-		{Type: SegAscent, DepthM: 5, DurMin: (depth - 5) / 9.0, Gas: 0},
-		{Type: SegSafety, DepthM: 5, DurMin: 3, Gas: 0},
-		{Type: SegSurface, DepthM: 0, DurMin: 5.0 / 3.0, Gas: 0},
+		{Type: SegDescend, DepthM: depth, DurMin: depth / 18.0, Gas: 0},
+		{Type: SegStop, DepthM: depth, DurMin: bt, Gas: 0},
+		{Type: SegAscend, DepthM: 5, DurMin: (depth - 5) / 9.0, Gas: 0},
+		{Type: SegStop, DepthM: 5, DurMin: 3, Gas: 0},
+		{Type: SegAscend, DepthM: 0, DurMin: 5.0 / 3.0, Gas: 0},
 	}
 }
 
@@ -122,7 +122,7 @@ func (p *DivePlan) BuildSegments() {
 	// 1. Descent: surface → MaxDepthM at 18 m/min
 	descentMin := p.MaxDepthM / 18.0
 	p.Segments = append(p.Segments, PlanSegment{
-		Type:   SegDescent,
+		Type:   SegDescend,
 		DepthM: p.MaxDepthM,
 		DurMin: descentMin,
 		Gas:    activeGas,
@@ -130,7 +130,7 @@ func (p *DivePlan) BuildSegments() {
 
 	// 2. Bottom time at MaxDepthM
 	p.Segments = append(p.Segments, PlanSegment{
-		Type:   SegBottom,
+		Type:   SegStop,
 		DepthM: p.MaxDepthM,
 		DurMin: p.BottomTimeM,
 		Gas:    activeGas,
@@ -161,7 +161,7 @@ func (p *DivePlan) BuildSegments() {
 		dist := currentDepth - switchDepth
 		ascMin := dist / 9.0
 		p.Segments = append(p.Segments, PlanSegment{
-			Type:   SegAscent,
+			Type:   SegAscend,
 			DepthM: switchDepth,
 			DurMin: ascMin,
 			Gas:    activeGas,
@@ -171,7 +171,7 @@ func (p *DivePlan) BuildSegments() {
 		// Gas switch (0 duration)
 		activeGas = sw.index
 		p.Segments = append(p.Segments, PlanSegment{
-			Type:   SegGas,
+			Type:   SegSwitch,
 			DepthM: switchDepth,
 			DurMin: 0,
 			Gas:    activeGas,
@@ -183,7 +183,7 @@ func (p *DivePlan) BuildSegments() {
 		dist := currentDepth - 5
 		ascMin := dist / 9.0
 		p.Segments = append(p.Segments, PlanSegment{
-			Type:   SegAscent,
+			Type:   SegAscend,
 			DepthM: 5,
 			DurMin: ascMin,
 			Gas:    activeGas,
@@ -194,7 +194,7 @@ func (p *DivePlan) BuildSegments() {
 	// 5. Safety stop at 5m, 3 min
 	if currentDepth >= 5 {
 		p.Segments = append(p.Segments, PlanSegment{
-			Type:   SegSafety,
+			Type:   SegStop,
 			DepthM: 5,
 			DurMin: 3,
 			Gas:    activeGas,
@@ -204,7 +204,7 @@ func (p *DivePlan) BuildSegments() {
 	// 6. Surface: 5m → 0m at 3 m/min
 	surfMin := currentDepth / 3.0
 	p.Segments = append(p.Segments, PlanSegment{
-		Type:   SegSurface,
+		Type:   SegAscend,
 		DepthM: 0,
 		DurMin: surfMin,
 		Gas:    activeGas,

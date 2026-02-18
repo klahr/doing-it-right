@@ -73,11 +73,11 @@ func (m *Model) SetPlan(plan protocol.DivePlan) {
 	m.wingInput = 0
 	m.divers = nil
 	m.pendingGas = -1
-	// Extract safety stop parameters from plan
+	// Extract safety stop parameters from plan (heuristic: SegStop at 3–6m depth)
 	m.safetyDepthM = 0
 	m.safetyDurMin = 0
 	for _, seg := range plan.Segments {
-		if seg.Type == protocol.SegSafety {
+		if seg.Type == protocol.SegStop && seg.DepthM >= 3 && seg.DepthM <= 6 {
 			m.safetyDepthM = seg.DepthM
 			m.safetyDurMin = seg.DurMin
 			break
@@ -120,57 +120,46 @@ func (m *Model) advanceSegment(yours *protocol.DiverStateView) {
 	for m.activeSegment < len(segs) {
 		seg := segs[m.activeSegment]
 		switch seg.Type {
-		case protocol.SegDescent:
+		case protocol.SegDescend:
 			// Complete when diver reaches the target depth
 			if yours.DepthM >= seg.DepthM {
 				m.activeSegment++
 				continue
 			}
 			return
-		case protocol.SegBottom:
-			// Complete when diver has been at depth and is now ascending away
-			reachedBottom := yours.MaxDepthM >= seg.DepthM*0.9
-			leftBottom := yours.DepthM < seg.DepthM-0.5 && yours.RateMMin < -1.0
-			if reachedBottom && leftBottom {
+		case protocol.SegStop:
+			// Covers bottom, deco, and safety stops.
+			// Safety stop (3–6m): complete when diver leaves zone upward
+			isSafety := seg.DepthM >= 3 && seg.DepthM <= 6
+			if isSafety {
+				if yours.DepthM < 3.0 {
+					if m.safetyTimeMin < m.safetyDurMin {
+						m.safetySkipped = true
+					}
+					m.activeSegment++
+					continue
+				}
+				return
+			}
+			// Bottom/deco stop: complete when diver reached ~target and is ascending away
+			reachedDepth := yours.MaxDepthM >= seg.DepthM*0.9
+			leftDepth := yours.DepthM < seg.DepthM-2.0
+			if reachedDepth && leftDepth {
 				m.activeSegment++
 				continue
 			}
 			return
-		case protocol.SegAscent:
+		case protocol.SegAscend:
 			// Complete when diver reaches or passes above the target depth
 			if yours.DepthM <= seg.DepthM {
 				m.activeSegment++
 				continue
 			}
 			return
-		case protocol.SegGas:
+		case protocol.SegSwitch:
 			// Gas switches are instantaneous markers
 			m.activeSegment++
 			continue
-		case protocol.SegSafety:
-			// Complete when diver has clearly left the zone upward
-			if yours.DepthM < 3.0 {
-				if m.safetyTimeMin < m.safetyDurMin {
-					m.safetySkipped = true
-				}
-				m.activeSegment++
-				continue
-			}
-			return
-		case protocol.SegDeco:
-			// Complete when diver has clearly left the zone upward
-			if yours.DepthM < seg.DepthM-1.5 {
-				m.activeSegment++
-				continue
-			}
-			return
-		case protocol.SegSurface:
-			// Complete when surfaced
-			if yours.DepthM <= 0 {
-				m.activeSegment++
-				continue
-			}
-			return
 		default:
 			return
 		}
@@ -491,18 +480,21 @@ func (m Model) viewReference(s *protocol.DiverStateView, w, h int) string {
 	} else {
 		activeIdx := m.activeSegment
 
-		sb.WriteString(components.SubtleStyle.Render("  Type  Depth  Time  Gas") + "\n")
+		sb.WriteString(components.SubtleStyle.Render("  Type     Depth  Time   Run   Gas") + "\n")
 		sb.WriteString(components.SubtleStyle.Render("  " + strings.Repeat("─", w-4)) + "\n")
 
 		maxLines := h/2 - 2
+		var runMin float64
 		for i, seg := range m.plan.Segments {
 			if i >= maxLines {
 				break
 			}
 
+			runMin += seg.DurMin
 			typeStr := segTypeLabel(seg.Type)
 			depthStr := segDepthStr(seg)
 			durStr := segDurStr(seg)
+			runStr := fmtMMSS(runMin)
 			gasStr := "?"
 			if seg.Gas < len(m.plan.Cylinders) {
 				gasStr = m.plan.Cylinders[seg.Gas].GasMix.Label
@@ -510,9 +502,10 @@ func (m Model) viewReference(s *protocol.DiverStateView, w, h int) string {
 
 			marker := "  "
 			style := lipgloss.NewStyle()
+			isSafety := seg.Type == protocol.SegStop && seg.DepthM >= 3 && seg.DepthM <= 6
 			if i < activeIdx || (s != nil && s.Status == protocol.StatusSurfaced) {
 				style = components.SubtleStyle
-				if seg.Type == protocol.SegSafety && m.safetySkipped {
+				if isSafety && m.safetySkipped {
 					marker = components.ErrorStyle.Render("✗ ")
 				} else {
 					marker = components.SuccessStyle.Render("✓ ")
@@ -522,8 +515,8 @@ func (m Model) viewReference(s *protocol.DiverStateView, w, h int) string {
 				marker = components.ActiveStyle.Render("← ")
 			}
 
-			line := fmt.Sprintf("  %s%-3s  %5s  %4s  %-7s",
-				marker, style.Render(typeStr), style.Render(depthStr), style.Render(durStr), style.Render(gasStr))
+			line := fmt.Sprintf("  %s%-7s  %5s  %5s %5s  %-7s",
+				marker, style.Render(typeStr), style.Render(depthStr), style.Render(durStr), runStr, style.Render(gasStr))
 			sb.WriteString(line + "\n")
 		}
 	}
@@ -610,20 +603,14 @@ func (m Model) viewReference(s *protocol.DiverStateView, w, h int) string {
 
 func segTypeLabel(t protocol.SegmentType) string {
 	switch t {
-	case protocol.SegDescent:
-		return "DSC"
-	case protocol.SegBottom:
-		return "BOT"
-	case protocol.SegAscent:
-		return "ASC"
-	case protocol.SegDeco:
-		return "DEC"
-	case protocol.SegSafety:
-		return "SAF"
-	case protocol.SegSurface:
-		return "SFC"
-	case protocol.SegGas:
-		return "GAS"
+	case protocol.SegDescend:
+		return "DESCEND"
+	case protocol.SegStop:
+		return "STOP"
+	case protocol.SegAscend:
+		return "ASCEND"
+	case protocol.SegSwitch:
+		return "SWITCH"
 	default:
 		return "???"
 	}
@@ -631,16 +618,23 @@ func segTypeLabel(t protocol.SegmentType) string {
 
 func segDepthStr(seg protocol.PlanSegment) string {
 	switch seg.Type {
-	case protocol.SegDescent, protocol.SegAscent, protocol.SegSurface:
+	case protocol.SegDescend, protocol.SegAscend:
 		return fmt.Sprintf("→%2.0fm", seg.DepthM)
 	default:
 		return fmt.Sprintf("%3.0fm", seg.DepthM)
 	}
 }
 
+func fmtMMSS(durMin float64) string {
+	totalSec := int(durMin * 60)
+	m := totalSec / 60
+	s := totalSec % 60
+	return fmt.Sprintf("%02d:%02d", m, s)
+}
+
 func segDurStr(seg protocol.PlanSegment) string {
 	if seg.DurMin == 0 {
-		return "--"
+		return "  -- "
 	}
-	return fmt.Sprintf("%.0fm", seg.DurMin)
+	return fmtMMSS(seg.DurMin)
 }

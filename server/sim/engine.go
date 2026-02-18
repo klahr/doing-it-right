@@ -19,6 +19,7 @@ import (
 type DiverState struct {
 	PlayerID    string
 	DisplayName string
+	SACRate     float64 // surface air consumption (L/min)
 	DepthM      float64
 	Cylinders   []gas.Cylinder
 	ActiveGas   int
@@ -73,9 +74,14 @@ func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, timeScale i
 	divers := make([]*DiverState, len(players))
 	for i, p := range players {
 		cyls := makeCylinders(plan, scenario)
+		sacRate := p.SACRate
+		if sacRate <= 0 {
+			sacRate = protocol.DefaultSACRate
+		}
 		ds := &DiverState{
 			PlayerID:           p.ID,
 			DisplayName:        p.DisplayName,
+			SACRate:            sacRate,
 			DepthM:             0,
 			Cylinders:          cyls,
 			ActiveGas:          0,
@@ -216,6 +222,7 @@ func (e *Engine) Step() StepResult {
 		diverData[i] = resolve.DiverData{
 			PlayerID:   d.PlayerID,
 			DepthM:     d.DepthM,
+			SACRate:    d.SACRate,
 			Cylinders:  d.Cylinders,
 			ActiveGas:  d.ActiveGas,
 			DecoModel:  d.DecoModel,
@@ -294,7 +301,7 @@ func (e *Engine) Step() StepResult {
 
 			// Track gas consumed
 			consumed := gas.ConsumptionLiters(
-				gas.DefaultSAC, d.DepthM, e.TurnMin,
+				d.SACRate, d.DepthM, e.TurnMin,
 				d.Physio.Workload, d.Physio.StressMultiplier(), d.Physio.ColdMultiplier(),
 			)
 			d.GasConsumed += consumed

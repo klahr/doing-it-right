@@ -38,7 +38,7 @@ func ApplyGasOps(action protocol.Action, d *DiverData, turnMin float64) []protoc
 		coldMult := d.Physio.ColdMultiplier()
 
 		barUsed := gas.ConsumptionBar(
-			gas.DefaultSAC, d.DepthM, turnMin,
+			d.SACRate, d.DepthM, turnMin,
 			d.Physio.Workload, stressMult, coldMult,
 			cyl.VolumeLiters,
 		)

@@ -37,6 +37,7 @@ type MissionOption struct {
 type ConnectRequest struct {
 	DisplayName   string
 	DiverWeightKg float64
+	SACRate       float64
 	ScenarioID    string
 	Scenario      *protocol.Scenario
 }
@@ -45,8 +46,9 @@ type ConnectRequest struct {
 type Model struct {
 	nameInput     textinput.Model
 	diverWeightKg float64
+	sacRate       float64
 	mode          Mode
-	focusIndex    int // 0=name, 1=weight, 2=missions
+	focusIndex    int // 0=name, 1=weight, 2=sac, 3=missions
 	missions      []MissionOption
 	missionCursor int
 	err           string
@@ -75,6 +77,7 @@ func New() Model {
 	return Model{
 		nameInput:     ni,
 		diverWeightKg: protocol.DefaultDiverWeightKg,
+		sacRate:       protocol.DefaultSACRate,
 		mode:          ModeIntro,
 		focusIndex:    0,
 		fdDepth:       30,
@@ -147,7 +150,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 				return m, nil
 			}
-			if m.mode == ModeSelect && m.focusIndex == 2 {
+			if m.mode == ModeSelect && m.focusIndex == 3 {
 				if m.missionCursor > 0 {
 					m.missionCursor--
 				}
@@ -160,7 +163,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 				return m, nil
 			}
-			if m.mode == ModeSelect && m.focusIndex == 2 {
+			if m.mode == ModeSelect && m.focusIndex == 3 {
 				if m.missionCursor < len(m.missions)-1 {
 					m.missionCursor++
 				}
@@ -178,6 +181,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 				return m, nil
 			}
+			if m.mode == ModeSelect && m.focusIndex == 2 {
+				m.sacRate--
+				if m.sacRate < 8 {
+					m.sacRate = 8
+				}
+				return m, nil
+			}
 		case "right", "l":
 			if m.mode == ModeFreeDive {
 				m.fdAdjust(+1)
@@ -187,6 +197,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.diverWeightKg += 5
 				if m.diverWeightKg > 150 {
 					m.diverWeightKg = 150
+				}
+				return m, nil
+			}
+			if m.mode == ModeSelect && m.focusIndex == 2 {
+				m.sacRate++
+				if m.sacRate > 30 {
+					m.sacRate = 30
 				}
 				return m, nil
 			}
@@ -211,7 +228,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m *Model) cycleFocus(reverse bool) Model {
-	maxIdx := 2
+	maxIdx := 3
 	if reverse {
 		m.focusIndex--
 		if m.focusIndex < 0 {
@@ -331,6 +348,7 @@ func (m Model) handleEnter() (Model, tea.Cmd) {
 		req := ConnectRequest{
 			DisplayName:   name,
 			DiverWeightKg: m.diverWeightKg,
+			SACRate:       m.sacRate,
 			Scenario:      m.buildFreeDiveScenario(),
 		}
 		m.connecting = true
@@ -362,6 +380,7 @@ func (m Model) handleEnter() (Model, tea.Cmd) {
 	req := ConnectRequest{
 		DisplayName:   name,
 		DiverWeightKg: m.diverWeightKg,
+		SACRate:       m.sacRate,
 		ScenarioID:    scenarioID,
 	}
 
@@ -402,12 +421,18 @@ func (m Model) View() string {
 			weightStr = components.ActiveStyle.Render(weightStr) + "  " +
 				components.SubtleStyle.Render("←→: adjust")
 		}
+		sacStr := fmt.Sprintf("%.0f L/min", m.sacRate)
+		if m.focusIndex == 2 {
+			sacStr = components.ActiveStyle.Render(sacStr) + "  " +
+				components.SubtleStyle.Render("←→: adjust")
+		}
 		content = fmt.Sprintf(
-			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
+			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
 			title, subtitle,
 			lipgloss.NewStyle().Bold(true).Render("Select Mission"),
 			"Name:", m.nameInput.View(),
 			"Weight:", weightStr,
+			"SAC Rate:", sacStr,
 			"Mission:", missionList,
 			components.SubtleStyle.Render("enter: start  tab: next field  up/down: mission  esc: back"),
 		)
@@ -435,7 +460,7 @@ func (m Model) viewMissionList() string {
 		return components.SubtleStyle.Render("  (no missions loaded)")
 	}
 
-	isFocused := m.focusIndex == 1
+	isFocused := m.focusIndex == 3
 
 	var sb strings.Builder
 	// Show a window of missions around the cursor

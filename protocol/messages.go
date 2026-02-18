@@ -13,6 +13,7 @@ type Envelope struct {
 type ConnectMsg struct {
 	DisplayName   string    `json:"display_name"`
 	DiverWeightKg float64   `json:"diver_weight_kg,omitempty"` // body mass (kg); 0 = use default 80
+	SACRate       float64   `json:"sac_rate,omitempty"`        // surface air consumption (L/min); 0 = use default 15
 	ScenarioID    string    `json:"scenario_id,omitempty"`
 	Scenario      *Scenario `json:"scenario,omitempty"`
 	TimeScale     int       `json:"time_scale,omitempty"` // simulation speed multiplier (0 or 1 = normal)

@@ -192,6 +192,7 @@ func connectCmd(existing *hosted.Game, req connect.ConnectRequest) tea.Cmd {
 		connectMsg := protocol.ConnectMsg{
 			DisplayName:   req.DisplayName,
 			DiverWeightKg: req.DiverWeightKg,
+			SACRate:       req.SACRate,
 		}
 		if req.Scenario != nil {
 			connectMsg.Scenario = req.Scenario

@@ -12,6 +12,7 @@ import (
 type DiverData struct {
 	PlayerID   string
 	DepthM     float64
+	SACRate    float64 // surface air consumption (L/min)
 	Cylinders  []gas.Cylinder
 	ActiveGas  int
 	DecoModel  *deco.Model

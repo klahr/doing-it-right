@@ -7,6 +7,7 @@ type Player struct {
 	ID            string
 	DisplayName   string
 	DiverWeightKg float64
+	SACRate       float64
 	IsReady       bool
 }
 
@@ -16,6 +17,7 @@ func (p *Player) Info() protocol.PlayerInfo {
 		ID:            p.ID,
 		DisplayName:   p.DisplayName,
 		DiverWeightKg: p.DiverWeightKg,
+		SACRate:       p.SACRate,
 		IsHost:        true,
 		IsReady:       p.IsReady,
 		IsConnected:   true,
