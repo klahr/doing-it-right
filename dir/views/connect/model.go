@@ -126,6 +126,18 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 
 		m.err = ""
+
+		// Splash screen: any key advances
+		if m.mode == ModeIntro {
+			if msg.String() == "ctrl+c" {
+				return m, tea.Quit
+			}
+			m.mode = ModeSelect
+			m.focusIndex = 0
+			m.updateFocus()
+			return m, nil
+		}
+
 		switch msg.String() {
 		case "ctrl+c":
 			return m, tea.Quit
@@ -211,13 +223,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m.handleEnter()
 		}
 
-		if m.mode == ModeIntro || m.mode == ModeFreeDive {
+		if m.mode == ModeFreeDive {
 			return m, nil
 		}
 	}
 
 	// Update focused input
-	if m.mode == ModeIntro || m.connecting {
+	if m.connecting {
 		return m, nil
 	}
 	var cmd tea.Cmd
@@ -332,13 +344,6 @@ func (m *Model) buildFreeDiveScenario() *protocol.Scenario {
 }
 
 func (m Model) handleEnter() (Model, tea.Cmd) {
-	if m.mode == ModeIntro {
-		m.mode = ModeSelect
-		m.focusIndex = 0
-		m.updateFocus()
-		return m, nil
-	}
-
 	if m.mode == ModeFreeDive {
 		name := strings.TrimSpace(m.nameInput.Value())
 		if name == "" {
@@ -410,31 +415,33 @@ func (m Model) View() string {
 			"%s\n\n%s\n\n%s",
 			asciiTitle,
 			components.SubtleStyle.Render("  Technical diving simulator"),
-			components.SubtleStyle.Render("  Press enter to start, ctrl+c to quit"),
+			components.SubtleStyle.Render("  Press any key to start"),
 		)
 	case ModeSelect:
 		title := components.TitleStyle.Render("Doing It Right")
 		subtitle := components.SubtleStyle.Render("Technical diving simulator")
 		missionList := m.viewMissionList()
-		weightStr := fmt.Sprintf("%.0f kg", m.diverWeightKg)
-		if m.focusIndex == 1 {
-			weightStr = components.ActiveStyle.Render(weightStr) + "  " +
-				components.SubtleStyle.Render("←→: adjust")
+
+		nameLine := fmt.Sprintf("  %-10s %s", "Name", m.nameInput.View())
+		weightLine := fmt.Sprintf("  %-10s %.0f kg", "Weight", m.diverWeightKg)
+		sacLine := fmt.Sprintf("  %-10s %.0f L/min", "SAC Rate", m.sacRate)
+		switch m.focusIndex {
+		case 0:
+			nameLine = fmt.Sprintf("> %-10s %s", "Name", m.nameInput.View())
+		case 1:
+			weightLine = components.ActiveStyle.Render(fmt.Sprintf("> %-10s %.0f kg", "Weight", m.diverWeightKg)) +
+				"  " + components.SubtleStyle.Render("←→")
+		case 2:
+			sacLine = components.ActiveStyle.Render(fmt.Sprintf("> %-10s %.0f L/min", "SAC Rate", m.sacRate)) +
+				"  " + components.SubtleStyle.Render("←→")
 		}
-		sacStr := fmt.Sprintf("%.0f L/min", m.sacRate)
-		if m.focusIndex == 2 {
-			sacStr = components.ActiveStyle.Render(sacStr) + "  " +
-				components.SubtleStyle.Render("←→: adjust")
-		}
+
 		content = fmt.Sprintf(
-			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
+			"%s\n%s\n\n%s\n%s\n%s\n\n%s\n\n%s",
 			title, subtitle,
-			lipgloss.NewStyle().Bold(true).Render("Select Mission"),
-			"Name:", m.nameInput.View(),
-			"Weight:", weightStr,
-			"SAC Rate:", sacStr,
-			"Mission:", missionList,
-			components.SubtleStyle.Render("enter: start  tab: next field  up/down: mission  esc: back"),
+			nameLine, weightLine, sacLine,
+			missionList,
+			components.SubtleStyle.Render("enter: start  tab: next  ↑↓: mission  esc: back"),
 		)
 	case ModeFreeDive:
 		content = m.viewFreeDive()
@@ -448,9 +455,14 @@ func (m Model) View() string {
 		content += "\n\n" + components.ErrorStyle.Render(m.err)
 	}
 
+	hAlign := lipgloss.Left
+	if m.mode == ModeIntro {
+		hAlign = lipgloss.Center
+	}
+
 	return lipgloss.Place(
 		m.width, m.height,
-		lipgloss.Center, lipgloss.Center,
+		hAlign, lipgloss.Center,
 		content,
 	)
 }
@@ -462,13 +474,19 @@ func (m Model) viewMissionList() string {
 
 	isFocused := m.focusIndex == 3
 
+	// Table header
+	header := components.SubtleStyle.Render(
+		fmt.Sprintf("   %-3s %-16s %5s  %s", "#", "NAME", "DEPTH", "GRADE"))
+
 	var sb strings.Builder
+	sb.WriteString(header + "\n")
+
 	// Show a window of missions around the cursor
-	start := m.missionCursor - 3
+	start := m.missionCursor - 4
 	if start < 0 {
 		start = 0
 	}
-	end := start + 8
+	end := start + 9
 	if end > len(m.missions) {
 		end = len(m.missions)
 	}
@@ -487,22 +505,20 @@ func (m Model) viewMissionList() string {
 			continue
 		}
 
-		statusIcon := "[X]"
-		suffix := components.SubtleStyle.Render("LOCKED")
-		if mi.Done {
-			statusIcon = "[*]"
-			if mi.BestGrade != "" {
-				suffix = components.SuccessStyle.Render(mi.BestGrade)
-			} else {
-				suffix = components.SuccessStyle.Render("DONE")
-			}
-		} else if mi.Unlocked {
-			statusIcon = "[ ]"
-			suffix = ""
+		name := mi.Name
+		depth := fmt.Sprintf("%3.0fm", mi.DepthM)
+		grade := ""
+
+		if !mi.Unlocked {
+			name = components.SubtleStyle.Render(mi.Name)
+			depth = components.SubtleStyle.Render(depth)
+			grade = components.SubtleStyle.Render("---")
+		} else if mi.Done && mi.BestGrade != "" {
+			grade = components.SuccessStyle.Render(" " + mi.BestGrade + " ")
 		}
 
-		line := fmt.Sprintf("%s%s %2d. %-20s %3.0fm  %s",
-			cursor, statusIcon, mi.Order, mi.Name, mi.DepthM, suffix)
+		line := fmt.Sprintf("%s%2d. %-16s %5s  %s",
+			cursor, mi.Order, name, depth, grade)
 		sb.WriteString(line + "\n")
 	}
 
