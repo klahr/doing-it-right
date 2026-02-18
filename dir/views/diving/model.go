@@ -28,7 +28,6 @@ type StopAllMsg struct{}
 // Model is the diving phase view — the real-time dive computer.
 type Model struct {
 	// Current state from server ticks
-	tick     int
 	divers   []protocol.DiverStateView
 	playerID string
 
@@ -72,7 +71,6 @@ func (m *Model) SetPlan(plan protocol.DivePlan) {
 	m.safetySkipped = false
 	m.lastRunTimeMin = 0
 	m.wingInput = 0
-	m.tick = 0
 	m.divers = nil
 	m.pendingGas = -1
 	// Extract safety stop parameters from plan
@@ -89,7 +87,6 @@ func (m *Model) SetPlan(plan protocol.DivePlan) {
 
 // HandleTick processes a tick message from the server.
 func (m *Model) HandleTick(msg protocol.TickMsg) {
-	m.tick = msg.Tick
 	m.divers = msg.Divers
 
 	yours := m.yourState()
@@ -103,7 +100,7 @@ func (m *Model) HandleTick(msg protocol.TickMsg) {
 	// Accumulate safety stop time when ascending, in zone, and with nitrogen to offgas
 	if m.safetyDurMin > 0 {
 		delta := yours.RunTimeMin - m.lastRunTimeMin
-		inZone := math.Abs(yours.DepthM-m.safetyDepthM) <= 1.5
+		inZone := yours.DepthM >= 3.0 && yours.DepthM <= 6.0
 		ascending := yours.RateMMin < -0.5
 		hasNitrogen := yours.TTSMin > 0
 		if delta > 0 && inZone && (ascending || m.safetyTimeMin > 0) && hasNitrogen {
@@ -152,7 +149,7 @@ func (m *Model) advanceSegment(yours *protocol.DiverStateView) {
 			continue
 		case protocol.SegSafety:
 			// Complete when diver has clearly left the zone upward
-			if yours.DepthM < seg.DepthM-1.5 {
+			if yours.DepthM < 3.0 {
 				if m.safetyTimeMin < m.safetyDurMin {
 					m.safetySkipped = true
 				}
@@ -226,27 +223,20 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m, tea.Quit
 
 	case "k", "K", "up":
-		// Cycle inflate: off → normal → fast → normal → fast ...
-		if m.wingInput == 0.5 {
-			m.wingInput = 1.0
-		} else {
-			m.wingInput = 0.5
+		// Slide toward inflate: -1 → -0.5 → 0 → 0.5 → 1
+		if m.wingInput < 1.0 {
+			m.wingInput += 0.5
 		}
-		return m, func() tea.Msg { return SetRateMsg{Rate: m.wingInput} }
+		rate := m.wingInput
+		return m, func() tea.Msg { return SetRateMsg{Rate: rate} }
 
 	case "j", "J", "down":
-		// Cycle deflate: off → normal → fast → normal → fast ...
-		if m.wingInput == -0.5 {
-			m.wingInput = -1.0
-		} else {
-			m.wingInput = -0.5
+		// Slide toward deflate: 1 → 0.5 → 0 → -0.5 → -1
+		if m.wingInput > -1.0 {
+			m.wingInput -= 0.5
 		}
-		return m, func() tea.Msg { return SetRateMsg{Rate: m.wingInput} }
-
-	case "left":
-		// Stop wing
-		m.wingInput = 0
-		return m, func() tea.Msg { return SetRateMsg{Rate: 0} }
+		rate := m.wingInput
+		return m, func() tea.Msg { return SetRateMsg{Rate: rate} }
 
 	case "0", " ":
 		// Stop all
@@ -309,11 +299,15 @@ func (m Model) View() string {
 func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 	var sb strings.Builder
 
-	tickInfo := fmt.Sprintf("Tick %d", m.tick)
+	clock := "00:00:00"
 	if s != nil {
-		tickInfo += fmt.Sprintf("  %.1f min", s.RunTimeMin)
+		totalSec := int(s.RunTimeMin * 60)
+		h := totalSec / 3600
+		min := (totalSec % 3600) / 60
+		sec := totalSec % 60
+		clock = fmt.Sprintf("%02d:%02d:%02d", h, min, sec)
 	}
-	sb.WriteString(components.TitleStyle.Render("DIVE") + "  " + components.SubtleStyle.Render(tickInfo) + "\n")
+	sb.WriteString(components.TitleStyle.Render("DIVE") + "  " + components.SubtleStyle.Render(clock) + "\n")
 
 	if s == nil {
 		sb.WriteString(components.SubtleStyle.Render("  Waiting for dive start..."))
@@ -354,18 +348,24 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 	}
 	sb.WriteString(fmt.Sprintf("  Buoyancy: %s", buoyStyle.Render(buoyStr)))
 
-	// Wing state indicator
-	stateStr := " HOLD"
-	if m.wingInput > 0.75 {
-		stateStr = " INFLATE ▲▲"
-	} else if m.wingInput > 0 {
-		stateStr = " INFLATE ▲"
-	} else if m.wingInput < -0.75 {
-		stateStr = " DEFLATE ▼▼"
-	} else if m.wingInput < 0 {
-		stateStr = " DEFLATE ▼"
+	// Wing input slider: ▼▼ ▼ · ▲ ▲▲
+	sliderPositions := []string{"▼▼", "▼ ", "· ", "▲ ", "▲▲"}
+	sliderIdx := int(m.wingInput*2) + 2 // -1→0, -0.5→1, 0→2, 0.5→3, 1→4
+	if sliderIdx < 0 {
+		sliderIdx = 0
 	}
-	sb.WriteString(components.SubtleStyle.Render(stateStr) + "\n")
+	if sliderIdx > 4 {
+		sliderIdx = 4
+	}
+	var sliderParts []string
+	for i, pos := range sliderPositions {
+		if i == sliderIdx {
+			sliderParts = append(sliderParts, components.ActiveStyle.Render(pos))
+		} else {
+			sliderParts = append(sliderParts, components.SubtleStyle.Render(pos))
+		}
+	}
+	sb.WriteString("  Wing: " + strings.Join(sliderParts, " ") + "\n")
 
 	// Wing gas gauge
 	wingPct := 0.0
@@ -434,7 +434,7 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 	// Safety stop countdown — only show when ascending and there's nitrogen to offgas
 	ascending := s.RateMMin < -0.5
 	if m.safetyDurMin > 0 && s.DepthM > 0 && s.TTSMin > 0 {
-		inZone := math.Abs(s.DepthM-m.safetyDepthM) <= 1.5
+		inZone := s.DepthM >= 3.0 && s.DepthM <= 6.0
 		remaining := m.safetyDurMin - m.safetyTimeMin
 		if remaining < 0 {
 			remaining = 0
@@ -475,7 +475,7 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 	}
 
 	// Controls help
-	sb.WriteString("\n" + components.SubtleStyle.Render("  k:inflate j:deflate left:stop g:gas !:abort 0/spc:stop"))
+	sb.WriteString("\n" + components.SubtleStyle.Render("  k:inflate j:deflate g:gas !:abort 0/spc:stop"))
 
 	return lipgloss.NewStyle().Width(w).Height(h).Render(sb.String())
 }

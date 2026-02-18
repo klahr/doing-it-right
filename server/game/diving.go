@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -153,22 +154,30 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 			avgDepth = d.DepthSum / float64(d.DepthCount)
 		}
 
+		var violations []protocol.Violation
+		for _, v := range d.ViolationCounts {
+			violations = append(violations, v)
+		}
+		slices.SortFunc(violations, func(a, b protocol.Violation) int {
+			return severityRank(b.Severity) - severityRank(a.Severity)
+		})
+
 		divers = append(divers, protocol.DiverDebrief{
-			PlayerID:         d.PlayerID,
-			DisplayName:      d.DisplayName,
-			MaxDepthM:        d.MaxDepthM,
-			AvgDepthM:        avgDepth,
-			RunTimeMin:       d.RunTimeMin,
-			GasConsumedL:     d.GasConsumed,
-			MaxPPO2:          d.MaxPPO2,
-			MaxENDM:          d.MaxENDM,
-			PeakCNSPct:       d.Physio.CNSPct,
-			PeakStressPct:    d.Physio.StressPct,
-			MaxAscentMMin:    d.MaxAscentMMin,
-			MaxDescentMMin:   d.MaxDescentMMin,
-			AscentViolations: d.AscentViolations,
-			DepthProfile:     downsampleProfile(d.Profile, 1000),
-			FinalStatus:      d.Status,
+			PlayerID:      d.PlayerID,
+			DisplayName:   d.DisplayName,
+			MaxDepthM:     d.MaxDepthM,
+			AvgDepthM:     avgDepth,
+			RunTimeMin:    d.RunTimeMin,
+			GasConsumedL:  d.GasConsumed,
+			MaxPPO2:       d.MaxPPO2,
+			MaxENDM:       d.MaxENDM,
+			PeakCNSPct:    d.Physio.CNSPct,
+			PeakStressPct: d.Physio.StressPct,
+			MaxAscentMMin:  d.MaxAscentMMin,
+			MaxDescentMMin: d.MaxDescentMMin,
+			Violations:     violations,
+			DepthProfile:   downsampleProfile(d.Profile, 1000),
+			FinalStatus:    d.Status,
 		})
 	}
 	state.mu.Unlock()
@@ -203,16 +212,16 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 	}
 	for i, d := range divers {
 		divers[i].Grade = ComputeGrade(GradeInput{
-			AscentViolations: d.AscentViolations,
-			MaxPPO2:          d.MaxPPO2,
-			PeakCNSPct:       d.PeakCNSPct,
-			PeakStressPct:    d.PeakStressPct,
-			GasConsumedL:     d.GasConsumedL,
-			AvgDepthM:        d.AvgDepthM,
-			RunTimeMin:       d.RunTimeMin,
-			MaxDepthM:        d.MaxDepthM,
-			PlanMaxDepthM:    planMaxDepth,
-			FinalStatus:      d.FinalStatus,
+			Violations:    d.Violations,
+			MaxPPO2:       d.MaxPPO2,
+			PeakCNSPct:    d.PeakCNSPct,
+			PeakStressPct: d.PeakStressPct,
+			GasConsumedL:  d.GasConsumedL,
+			AvgDepthM:     d.AvgDepthM,
+			RunTimeMin:    d.RunTimeMin,
+			MaxDepthM:     d.MaxDepthM,
+			PlanMaxDepthM: planMaxDepth,
+			FinalStatus:   d.FinalStatus,
 		})
 	}
 
@@ -255,4 +264,16 @@ func downsampleProfile(profile []protocol.DepthRecord, maxPoints int) []protocol
 		result[i] = profile[idx]
 	}
 	return result
+}
+
+func severityRank(s protocol.EventSeverity) int {
+	switch s {
+	case protocol.SeverityCritical:
+		return 3
+	case protocol.SeverityDanger:
+		return 2
+	case protocol.SeverityWarning:
+		return 1
+	}
+	return 0
 }

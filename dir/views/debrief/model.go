@@ -125,8 +125,8 @@ func (m Model) View() string {
 		if diver.MaxAscentMMin > 9 {
 			ascentStyle = components.ErrorStyle
 		}
-		sb.WriteString(fmt.Sprintf("    Max ascent: %s m/min   Violations: %d\n",
-			ascentStyle.Render(fmt.Sprintf("%.0f", diver.MaxAscentMMin)), diver.AscentViolations))
+		sb.WriteString(fmt.Sprintf("    Max ascent: %s m/min\n",
+			ascentStyle.Render(fmt.Sprintf("%.0f", diver.MaxAscentMMin))))
 
 		statusStyle := lipgloss.NewStyle()
 		switch diver.FinalStatus {
@@ -136,6 +136,24 @@ func (m Model) View() string {
 			statusStyle = components.ErrorStyle
 		}
 		sb.WriteString(fmt.Sprintf("    Final status: %s\n", statusStyle.Render(string(diver.FinalStatus))))
+
+		// Violations
+		if len(diver.Violations) > 0 {
+			sb.WriteString("    Violations:\n")
+			for _, v := range diver.Violations {
+				vStyle := components.SubtleStyle
+				switch v.Severity {
+				case protocol.SeverityCritical:
+					vStyle = components.ErrorStyle
+				case protocol.SeverityDanger:
+					vStyle = components.ErrorStyle
+				case protocol.SeverityWarning:
+					vStyle = components.WarningStyle
+				}
+				sb.WriteString(fmt.Sprintf("      %s  x%d\n",
+					vStyle.Render(v.Description), v.Count))
+			}
+		}
 
 		// Depth profile spark line
 		if len(diver.DepthProfile) > 0 {

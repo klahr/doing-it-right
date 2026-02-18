@@ -9,16 +9,16 @@ import (
 
 // GradeInput holds the metrics needed to compute a dive grade.
 type GradeInput struct {
-	AscentViolations int
-	MaxPPO2          float64
-	PeakCNSPct       float64
-	PeakStressPct    float64
-	GasConsumedL     float64
-	AvgDepthM        float64
-	RunTimeMin       float64
-	MaxDepthM        float64
-	PlanMaxDepthM    float64
-	FinalStatus      protocol.DiverStatus
+	Violations    []protocol.Violation
+	MaxPPO2       float64
+	PeakCNSPct    float64
+	PeakStressPct float64
+	GasConsumedL  float64
+	AvgDepthM     float64
+	RunTimeMin    float64
+	MaxDepthM     float64
+	PlanMaxDepthM float64
+	FinalStatus   protocol.DiverStatus
 }
 
 // ComputeGrade returns a letter grade "A" through "F" for a dive.
@@ -29,12 +29,19 @@ func ComputeGrade(in GradeInput) string {
 
 	points := 100
 
-	// Ascent rate: -1 per violation tick, capped at -25
-	ascentPenalty := in.AscentViolations
-	if ascentPenalty > 25 {
-		ascentPenalty = 25
+	// Violations: penalty per episode scaled by severity
+	for _, v := range in.Violations {
+		perEpisode := 0
+		switch v.Severity {
+		case protocol.SeverityWarning:
+			perEpisode = 2
+		case protocol.SeverityDanger:
+			perEpisode = 5
+		case protocol.SeverityCritical:
+			perEpisode = 10
+		}
+		points -= perEpisode * v.Count
 	}
-	points -= ascentPenalty
 
 	// PPO2
 	if in.MaxPPO2 > 1.6 {

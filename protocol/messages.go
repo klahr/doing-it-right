@@ -11,10 +11,11 @@ type Envelope struct {
 // --- Client → Server messages ---
 
 type ConnectMsg struct {
-	DisplayName string    `json:"display_name"`
-	ScenarioID  string    `json:"scenario_id,omitempty"`
-	Scenario    *Scenario `json:"scenario,omitempty"`
-	TimeScale   int       `json:"time_scale,omitempty"` // simulation speed multiplier (0 or 1 = normal)
+	DisplayName   string    `json:"display_name"`
+	DiverWeightKg float64   `json:"diver_weight_kg,omitempty"` // body mass (kg); 0 = use default 80
+	ScenarioID    string    `json:"scenario_id,omitempty"`
+	Scenario      *Scenario `json:"scenario,omitempty"`
+	TimeScale     int       `json:"time_scale,omitempty"` // simulation speed multiplier (0 or 1 = normal)
 }
 
 type SetReadyMsg struct {
@@ -115,9 +116,9 @@ type DiverDebrief struct {
 	MaxENDM          float64       `json:"max_end_m"`
 	PeakCNSPct       float64       `json:"peak_cns_pct"`
 	PeakStressPct    float64       `json:"peak_stress_pct"`
-	MaxAscentMMin    float64       `json:"max_ascent_mmin"`
-	MaxDescentMMin   float64       `json:"max_descent_mmin"`
-	AscentViolations int           `json:"ascent_violations"`
+	MaxAscentMMin  float64     `json:"max_ascent_mmin"`
+	MaxDescentMMin float64     `json:"max_descent_mmin"`
+	Violations     []Violation `json:"violations,omitempty"`
 	Grade            string        `json:"grade"`
 	DepthProfile     []DepthRecord `json:"depth_profile"`
 	FinalStatus      DiverStatus   `json:"final_status"`

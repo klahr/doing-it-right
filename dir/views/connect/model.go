@@ -35,16 +35,18 @@ type MissionOption struct {
 
 // ConnectRequest is sent as a tea.Msg when the user confirms mission selection.
 type ConnectRequest struct {
-	DisplayName string
-	ScenarioID  string
-	Scenario    *protocol.Scenario
+	DisplayName   string
+	DiverWeightKg float64
+	ScenarioID    string
+	Scenario      *protocol.Scenario
 }
 
 // Model is the connect screen model.
 type Model struct {
 	nameInput     textinput.Model
+	diverWeightKg float64
 	mode          Mode
-	focusIndex    int
+	focusIndex    int // 0=name, 1=weight, 2=missions
 	missions      []MissionOption
 	missionCursor int
 	err           string
@@ -71,13 +73,14 @@ func New() Model {
 	ni.Width = 40
 
 	return Model{
-		nameInput:  ni,
-		mode:       ModeIntro,
-		focusIndex: 0,
-		fdDepth:    30,
-		fdVis:      15,
-		fdCurrent:  0,
-		fdTemp:     22,
+		nameInput:     ni,
+		diverWeightKg: protocol.DefaultDiverWeightKg,
+		mode:          ModeIntro,
+		focusIndex:    0,
+		fdDepth:       30,
+		fdVis:         15,
+		fdCurrent:     0,
+		fdTemp:        22,
 	}
 }
 
@@ -144,7 +147,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 				return m, nil
 			}
-			if m.mode == ModeSelect && m.focusIndex == 1 {
+			if m.mode == ModeSelect && m.focusIndex == 2 {
 				if m.missionCursor > 0 {
 					m.missionCursor--
 				}
@@ -157,7 +160,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 				return m, nil
 			}
-			if m.mode == ModeSelect && m.focusIndex == 1 {
+			if m.mode == ModeSelect && m.focusIndex == 2 {
 				if m.missionCursor < len(m.missions)-1 {
 					m.missionCursor++
 				}
@@ -168,9 +171,23 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.fdAdjust(-1)
 				return m, nil
 			}
+			if m.mode == ModeSelect && m.focusIndex == 1 {
+				m.diverWeightKg -= 5
+				if m.diverWeightKg < 40 {
+					m.diverWeightKg = 40
+				}
+				return m, nil
+			}
 		case "right", "l":
 			if m.mode == ModeFreeDive {
 				m.fdAdjust(+1)
+				return m, nil
+			}
+			if m.mode == ModeSelect && m.focusIndex == 1 {
+				m.diverWeightKg += 5
+				if m.diverWeightKg > 150 {
+					m.diverWeightKg = 150
+				}
 				return m, nil
 			}
 		case "enter":
@@ -194,7 +211,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m *Model) cycleFocus(reverse bool) Model {
-	maxIdx := 1
+	maxIdx := 2
 	if reverse {
 		m.focusIndex--
 		if m.focusIndex < 0 {
@@ -312,8 +329,9 @@ func (m Model) handleEnter() (Model, tea.Cmd) {
 			return m, nil
 		}
 		req := ConnectRequest{
-			DisplayName: name,
-			Scenario:    m.buildFreeDiveScenario(),
+			DisplayName:   name,
+			DiverWeightKg: m.diverWeightKg,
+			Scenario:      m.buildFreeDiveScenario(),
 		}
 		m.connecting = true
 		return m, func() tea.Msg { return req }
@@ -342,8 +360,9 @@ func (m Model) handleEnter() (Model, tea.Cmd) {
 	}
 
 	req := ConnectRequest{
-		DisplayName: name,
-		ScenarioID:  scenarioID,
+		DisplayName:   name,
+		DiverWeightKg: m.diverWeightKg,
+		ScenarioID:    scenarioID,
 	}
 
 	m.connecting = true
@@ -378,11 +397,17 @@ func (m Model) View() string {
 		title := components.TitleStyle.Render("Doing It Right")
 		subtitle := components.SubtleStyle.Render("Technical diving simulator")
 		missionList := m.viewMissionList()
+		weightStr := fmt.Sprintf("%.0f kg", m.diverWeightKg)
+		if m.focusIndex == 1 {
+			weightStr = components.ActiveStyle.Render(weightStr) + "  " +
+				components.SubtleStyle.Render("←→: adjust")
+		}
 		content = fmt.Sprintf(
-			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
+			"%s\n%s\n\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s\n%s\n\n%s",
 			title, subtitle,
 			lipgloss.NewStyle().Bold(true).Render("Select Mission"),
 			"Name:", m.nameInput.View(),
+			"Weight:", weightStr,
 			"Mission:", missionList,
 			components.SubtleStyle.Render("enter: start  tab: next field  up/down: mission  esc: back"),
 		)

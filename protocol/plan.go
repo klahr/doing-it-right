@@ -80,14 +80,15 @@ type PlanSegment struct {
 
 // DivePlan is the collaboratively-edited dive plan.
 type DivePlan struct {
-	ScenarioID  string        `json:"scenario_id"`
-	MaxDepthM   float64       `json:"max_depth_m"`
-	BottomTimeM float64       `json:"bottom_time_min"`
-	GFLow       int           `json:"gf_low"`  // gradient factor low (0–100)
-	GFHigh      int           `json:"gf_high"` // gradient factor high (0–100)
-	Gear        GearPreset    `json:"gear"`
-	Cylinders   []CylinderState `json:"cylinders"`
-	Segments    []PlanSegment `json:"segments"`
+	ScenarioID   string          `json:"scenario_id"`
+	MaxDepthM    float64         `json:"max_depth_m"`
+	BottomTimeM  float64         `json:"bottom_time_min"`
+	GFLow        int             `json:"gf_low"`          // gradient factor low (0–100)
+	GFHigh       int             `json:"gf_high"`         // gradient factor high (0–100)
+	WeightbeltKg float64         `json:"weightbelt_kg"`   // lead weight (kg), affects buoyancy
+	Gear         GearPreset      `json:"gear"`
+	Cylinders    []CylinderState `json:"cylinders"`
+	Segments     []PlanSegment   `json:"segments"`
 }
 
 // DefaultSegments returns the 5 core slate entries seeded from the plan's depth and bottom time.
@@ -97,7 +98,7 @@ func (p *DivePlan) DefaultSegments() []PlanSegment {
 		depth = 30
 	}
 	bt := p.BottomTimeM
-	if bt <= 0 {
+	if bt < 0 {
 		bt = 20
 	}
 	return []PlanSegment{

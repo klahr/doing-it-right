@@ -8,14 +8,13 @@ import (
 
 // Physics constants (tunable for gameplay).
 const (
-	WaterDensity   = 1.025 // kg/L saltwater
-	DiverMassKg    = 90.0  // total mass for F=ma
+	WaterDensity   = 1.025  // kg/L saltwater
 	DragK          = 1000.0 // drag coefficient (very high for gameplay — compensates for no lung control)
-	InflateRateLPS = 0.5   // max wing inflate rate (L/s)
-	DeflateRateLPS = 1.0   // max wing deflate rate (L/s)
-	MaxDescentMS   = 0.5   // hard clamp (30 m/min)
-	MaxAscentMS    = 0.5   // hard clamp (30 m/min); safe rate is 9 m/min
-	G              = 9.81  // m/s^2
+	InflateRateLPS = 0.5    // max wing inflate rate (L/s)
+	DeflateRateLPS = 1.0    // max wing deflate rate (L/s)
+	MaxDescentMS   = 0.5    // hard clamp (30 m/min)
+	MaxAscentMS    = 0.5    // hard clamp (30 m/min); safe rate is 9 m/min
+	G              = 9.81   // m/s^2
 )
 
 // Default gear values (kept for backward compatibility).
@@ -32,6 +31,7 @@ type GearConfig struct {
 	SuitBuoyKg   float64
 	SuitCompExp  float64
 	OverweightKg float64
+	DiverMassKg  float64 // body mass for F=ma (0 = use protocol default)
 }
 
 // Model holds per-diver buoyancy state.
@@ -61,6 +61,7 @@ func NewModel() *Model {
 		SuitBuoyKg:   DefaultSuitBuoyKg,
 		SuitCompExp:  DefaultSuitCompExp,
 		OverweightKg: DefaultOverweightKg,
+		DiverMassKg:  protocol.DefaultDiverWeightKg,
 	}
 	return &Model{
 		WingGasL: neutralWingGas(gc),
@@ -70,12 +71,22 @@ func NewModel() *Model {
 
 // NewModelWithGear returns a buoyancy model configured from a gear preset,
 // starting with enough wing gas for neutral buoyancy at the surface.
-func NewModelWithGear(gear protocol.GearPreset) *Model {
+// diverMassKg sets the body mass for physics; weightbeltKg overrides lead
+// weight if > 0, otherwise the gear preset's OverweightKg is used.
+func NewModelWithGear(gear protocol.GearPreset, diverMassKg float64, weightbeltKg float64) *Model {
+	overweight := gear.OverweightKg
+	if weightbeltKg > 0 {
+		overweight = weightbeltKg
+	}
+	if diverMassKg <= 0 {
+		diverMassKg = protocol.DefaultDiverWeightKg
+	}
 	gc := GearConfig{
 		WingCapL:     gear.WingCapL,
 		SuitBuoyKg:   gear.SuitBuoyKg,
 		SuitCompExp:  gear.SuitCompExp,
-		OverweightKg: gear.OverweightKg,
+		OverweightKg: overweight,
+		DiverMassKg:  diverMassKg,
 	}
 	return &Model{
 		WingGasL: neutralWingGas(gc),
@@ -114,11 +125,10 @@ func (m *Model) Step(wingInput, depth, dt float64) (newDepth float64, gasConsume
 	netDownKg := m.Gear.OverweightKg - wingBuoy - suitBuoy
 
 	// 3. Acceleration (positive = sinking)
-	totalMass := DiverMassKg
-	accel := netDownKg * G / totalMass
+	accel := netDownKg * G / m.Gear.DiverMassKg
 
 	// 4. Drag (opposes velocity)
-	drag := DragK * m.VelocityMS * math.Abs(m.VelocityMS) / totalMass
+	drag := DragK * m.VelocityMS * math.Abs(m.VelocityMS) / m.Gear.DiverMassKg
 	accel -= drag
 
 	// 5. Integrate

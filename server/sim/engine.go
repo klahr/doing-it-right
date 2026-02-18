@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"sync"
@@ -36,7 +37,8 @@ type DiverState struct {
 	RateMMin         float64 // current vertical velocity for View() (m/min, positive=descend)
 	MaxAscentMMin    float64 // max ascent rate (positive value, m/min)
 	MaxDescentMMin   float64 // max descent rate (positive value, m/min)
-	AscentViolations int     // ticks where ascent rate exceeded 9 m/min
+	ViolationCounts    map[string]protocol.Violation // accumulated violations by event ID
+	ActiveViolationIDs map[string]bool               // violations active in the previous tick (for edge detection)
 }
 
 // Engine manages the simulation state for all divers.
@@ -72,15 +74,17 @@ func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, timeScale i
 	for i, p := range players {
 		cyls := makeCylinders(plan, scenario)
 		ds := &DiverState{
-			PlayerID:    p.ID,
-			DisplayName: p.DisplayName,
-			DepthM:      0,
-			Cylinders:   cyls,
-			ActiveGas:   0,
-			DecoModel:   deco.NewModel(gfLow, gfHigh),
-			Physio:      physiology.NewState(),
-			Buoyancy:    makeBuoyancyModel(plan),
-			Status:      protocol.StatusOK,
+			PlayerID:           p.ID,
+			DisplayName:        p.DisplayName,
+			DepthM:             0,
+			Cylinders:          cyls,
+			ActiveGas:          0,
+			DecoModel:          deco.NewModel(gfLow, gfHigh),
+			Physio:             physiology.NewState(),
+			Buoyancy:           makeBuoyancyModel(plan, p.DiverWeightKg),
+			Status:             protocol.StatusOK,
+			ViolationCounts:    make(map[string]protocol.Violation),
+			ActiveViolationIDs: make(map[string]bool),
 		}
 		divers[i] = ds
 	}
@@ -138,11 +142,16 @@ func makeCylinders(plan *protocol.DivePlan, scenario *protocol.Scenario) []gas.C
 	return cyls
 }
 
-func makeBuoyancyModel(plan *protocol.DivePlan) *buoyancy.Model {
-	if plan != nil && plan.Gear.ID != "" {
-		return buoyancy.NewModelWithGear(plan.Gear)
+func makeBuoyancyModel(plan *protocol.DivePlan, diverMassKg float64) *buoyancy.Model {
+	gear := protocol.DefaultGearPreset()
+	weightbeltKg := 0.0
+	if plan != nil {
+		if plan.Gear.ID != "" {
+			gear = plan.Gear
+		}
+		weightbeltKg = plan.WeightbeltKg
 	}
-	return buoyancy.NewModelWithGear(protocol.DefaultGearPreset())
+	return buoyancy.NewModelWithGear(gear, diverMassKg, weightbeltKg)
 }
 
 // SetWingInput updates the current wing input for a player.
@@ -245,7 +254,7 @@ func (e *Engine) Step() StepResult {
 		// Only track stats for divers that were active this tick
 		active := prevStatus != protocol.StatusSurfaced && prevStatus != protocol.StatusDead
 		if active {
-			// Track max rates and ascent violations
+			// Track max rates
 			rate := d.RateMMin
 			if rate < 0 { // ascending (negative = up)
 				absRate := math.Abs(rate)
@@ -253,7 +262,11 @@ func (e *Engine) Step() StepResult {
 					d.MaxAscentMMin = absRate
 				}
 				if absRate > 9.0 {
-					d.AscentViolations++
+					turnResults[i].Events = append(turnResults[i].Events, protocol.Event{
+						ID:          "ascent_violation",
+						Description: fmt.Sprintf("Ascent rate %.0f m/min exceeds 9 m/min", absRate),
+						Severity:    protocol.SeverityDanger,
+					})
 				}
 			} else if rate > d.MaxDescentMMin {
 				d.MaxDescentMMin = rate
@@ -286,6 +299,23 @@ func (e *Engine) Step() StepResult {
 			)
 			d.GasConsumed += consumed
 		}
+
+		// Track violations: only count when a violation starts (not active in previous tick)
+		currentViolations := make(map[string]bool)
+		for _, ev := range turnResults[i].Events {
+			if ev.Severity == protocol.SeverityWarning || ev.Severity == protocol.SeverityDanger || ev.Severity == protocol.SeverityCritical {
+				currentViolations[ev.ID] = true
+				if !d.ActiveViolationIDs[ev.ID] {
+					v := d.ViolationCounts[ev.ID]
+					v.ID = ev.ID
+					v.Description = ev.Description
+					v.Severity = ev.Severity
+					v.Count++
+					d.ViolationCounts[ev.ID] = v
+				}
+			}
+		}
+		d.ActiveViolationIDs = currentViolations
 
 		if len(turnResults[i].Events) > 0 {
 			tickEvents = append(tickEvents, protocol.TickDiverEvents{

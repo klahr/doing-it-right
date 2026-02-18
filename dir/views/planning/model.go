@@ -31,6 +31,7 @@ const (
 	FieldBottomTime
 	FieldGFLow
 	FieldGFHigh
+	FieldWeightbelt
 	fieldCount
 )
 
@@ -106,6 +107,7 @@ func (m *Model) Init(playerID string, isHost bool, scenario *protocol.Scenario, 
 	}
 	m.gearCursor = 0
 	m.Plan.Gear = m.availableGear[0]
+	m.Plan.WeightbeltKg = m.availableGear[0].OverweightKg
 
 	// Ensure at least one default cylinder
 	if len(m.Plan.Cylinders) == 0 {
@@ -310,6 +312,14 @@ func (m Model) adjustField(dir int) (Model, tea.Cmd) {
 		if m.Plan.GFHigh > 100 {
 			m.Plan.GFHigh = 100
 		}
+	case FieldWeightbelt:
+		m.Plan.WeightbeltKg += float64(dir)
+		if m.Plan.WeightbeltKg < 0 {
+			m.Plan.WeightbeltKg = 0
+		}
+		if m.Plan.WeightbeltKg > 30 {
+			m.Plan.WeightbeltKg = 30
+		}
 	}
 
 	plan := m.Plan
@@ -325,6 +335,7 @@ func (m Model) cycleGear(dir int) (Model, tea.Cmd) {
 	}
 	m.gearCursor = (m.gearCursor + dir + n) % n
 	m.Plan.Gear = m.availableGear[m.gearCursor]
+	m.Plan.WeightbeltKg = m.Plan.Gear.OverweightKg
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 }
@@ -581,6 +592,7 @@ func (m Model) viewPlan(width int) string {
 		{"Bottom Time", fmt.Sprintf("%.0f min", m.Plan.BottomTimeM), FieldBottomTime},
 		{"GF Low", fmt.Sprintf("%d", m.Plan.GFLow), FieldGFLow},
 		{"GF High", fmt.Sprintf("%d", m.Plan.GFHigh), FieldGFHigh},
+		{"Weightbelt", fmt.Sprintf("%.0f kg", m.Plan.WeightbeltKg), FieldWeightbelt},
 	}
 
 	for _, f := range fields {
@@ -610,8 +622,8 @@ func (m Model) viewPlan(width int) string {
 	if m.focus == FocusGear {
 		gearStyle = components.ActiveStyle
 	}
-	sb.WriteString(fmt.Sprintf("  %s  %s  Wing: %.0fL  Weight: %.0fkg\n",
-		gearStyle.Render(gear.Label), gear.SuitType, gear.WingCapL, gear.OverweightKg))
+	sb.WriteString(fmt.Sprintf("  %s  %s  Wing: %.0fL\n",
+		gearStyle.Render(gear.Label), gear.SuitType, gear.WingCapL))
 	if m.focus == FocusGear && len(m.availableGear) > 1 {
 		sb.WriteString(components.SubtleStyle.Render("  ←→: cycle gear") + "\n")
 	}

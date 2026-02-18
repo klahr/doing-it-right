@@ -254,9 +254,14 @@ func (g *Game) getOrCreateSession(msg protocol.ConnectMsg) *session.Session {
 		sess.TimeScale = msg.TimeScale
 	}
 
+	diverWeight := msg.DiverWeightKg
+	if diverWeight <= 0 {
+		diverWeight = protocol.DefaultDiverWeightKg
+	}
 	sess.Player = session.Player{
-		ID:          newPlayerID(),
-		DisplayName: msg.DisplayName,
+		ID:            newPlayerID(),
+		DisplayName:   msg.DisplayName,
+		DiverWeightKg: diverWeight,
 	}
 
 	g.session = sess
