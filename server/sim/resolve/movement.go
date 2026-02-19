@@ -4,7 +4,7 @@ import "git.sr.ht/~klahr/doing-it-right/protocol"
 
 // ApplyMovement updates the diver's depth using the buoyancy physics model.
 // Caller must skip dead/surfaced divers before calling.
-func ApplyMovement(action protocol.Action, d *DiverData, turnMin float64) {
+func ApplyMovement(action protocol.Action, d *DiverData, lungInput float64, turnMin float64) {
 	dt := turnMin * 60.0 // seconds
 
 	switch action.Type {
@@ -17,7 +17,7 @@ func ApplyMovement(action protocol.Action, d *DiverData, turnMin float64) {
 		if wingInput < -1 {
 			wingInput = -1
 		}
-		newDepth, gasUsed := d.Buoyancy.Step(wingInput, d.DepthM, dt)
+		newDepth, gasUsed := d.Buoyancy.Step(wingInput, lungInput, d.DepthM, dt)
 		d.DepthM = newDepth
 		// Deduct inflation gas from active cylinder
 		if gasUsed > 0 && d.ActiveGas < len(d.Cylinders) {
@@ -30,7 +30,7 @@ func ApplyMovement(action protocol.Action, d *DiverData, turnMin float64) {
 
 	case protocol.ActionHold:
 		// No wing input, but physics still runs
-		newDepth, _ := d.Buoyancy.Step(0, d.DepthM, dt)
+		newDepth, _ := d.Buoyancy.Step(0, lungInput, d.DepthM, dt)
 		d.DepthM = newDepth
 
 	case protocol.ActionAbort:

@@ -13,6 +13,14 @@ const (
 	InflateRateLPS = 0.5    // max wing inflate rate (L/s)
 	DeflateRateLPS = 1.0    // max wing deflate rate (L/s)
 	G              = 9.81   // m/s^2
+
+	// Lung volume constants (liters, at surface pressure)
+	LungNeutralL  = 3.0  // normal tidal midpoint
+	LungMinL      = 1.2  // residual volume (max exhale)
+	LungMaxL      = 5.5  // total lung capacity (max inhale)
+	LungRateLPS   = 2.0  // inhale/exhale rate (L/s) — full range in ~2s
+	LungReturnLPS = 2.5  // return-to-neutral rate (L/s) — slightly faster than deliberate
+	ExhaleHoldMax = 5.0  // max seconds you can hold below neutral before forced inhale
 )
 
 // Default gear values (kept for backward compatibility).
@@ -34,9 +42,11 @@ type GearConfig struct {
 
 // Model holds per-diver buoyancy state.
 type Model struct {
-	WingGasL   float64 // surface-equivalent liters of gas in the wing (0 to Gear.WingCapL)
-	VelocityMS float64 // current vertical velocity (m/s, positive = descending)
-	Gear       GearConfig
+	WingGasL     float64 // surface-equivalent liters of gas in the wing (0 to Gear.WingCapL)
+	LungVolL     float64 // current lung volume in liters (LungMinL to LungMaxL)
+	ExhaleHeldS  float64 // seconds lungs have been held below neutral
+	VelocityMS   float64 // current vertical velocity (m/s, positive = descending)
+	Gear         GearConfig
 }
 
 // neutralWingGas returns the wing gas (surface-equivalent liters) needed for
@@ -63,6 +73,7 @@ func NewModel() *Model {
 	}
 	return &Model{
 		WingGasL: neutralWingGas(gc),
+		LungVolL: LungNeutralL,
 		Gear:     gc,
 	}
 }
@@ -88,13 +99,15 @@ func NewModelWithGear(gear protocol.GearPreset, diverMassKg float64, weightbeltK
 	}
 	return &Model{
 		WingGasL: neutralWingGas(gc),
+		LungVolL: LungNeutralL,
 		Gear:     gc,
 	}
 }
 
 // Step runs one physics tick. wingInput is -1 (deflate), 0 (hold), or +1 (inflate).
+// lungInput is -1 (exhale), 0 (return to neutral), or +1 (inhale).
 // Returns the new depth and surface-equivalent liters of gas consumed by inflation.
-func (m *Model) Step(wingInput, depth, dt float64) (newDepth float64, gasConsumedL float64) {
+func (m *Model) Step(wingInput, lungInput, depth, dt float64) (newDepth float64, gasConsumedL float64) {
 	ambientP := 1.0 + depth/10.0
 
 	// 1. Adjust wing gas from player input.
@@ -118,20 +131,59 @@ func (m *Model) Step(wingInput, depth, dt float64) (newDepth float64, gasConsume
 		}
 	}
 
-	// 2. Buoyancy forces
+	// 2. Adjust lung volume from player input.
+	// lungInput +1 = inhale (increase volume), -1 = exhale (decrease volume),
+	// 0 = return to normal tidal breathing (LungNeutralL).
+	// Exhale hold is limited — after ExhaleHoldMax seconds, forced return to neutral.
+	exhaleAllowed := m.ExhaleHeldS < ExhaleHoldMax
+	if lungInput > 0 {
+		m.LungVolL += lungInput * LungRateLPS * dt
+		if m.LungVolL > LungMaxL {
+			m.LungVolL = LungMaxL
+		}
+		m.ExhaleHeldS = 0
+	} else if lungInput < 0 && exhaleAllowed {
+		m.LungVolL += lungInput * LungRateLPS * dt
+		if m.LungVolL < LungMinL {
+			m.LungVolL = LungMinL
+		}
+		if m.LungVolL < LungNeutralL {
+			m.ExhaleHeldS += dt
+		}
+	} else {
+		// Return to neutral (also triggered when exhale limit exceeded)
+		if m.LungVolL > LungNeutralL {
+			m.LungVolL -= LungReturnLPS * dt
+			if m.LungVolL < LungNeutralL {
+				m.LungVolL = LungNeutralL
+			}
+		} else if m.LungVolL < LungNeutralL {
+			m.LungVolL += LungReturnLPS * dt
+			if m.LungVolL > LungNeutralL {
+				m.LungVolL = LungNeutralL
+			}
+		}
+		// Reset exhale timer once back at or above neutral
+		if m.LungVolL >= LungNeutralL {
+			m.ExhaleHeldS = 0
+		}
+	}
+
+	// 3. Buoyancy forces
 	wingVol := m.WingGasL / ambientP
+	lungBuoy := (m.LungVolL - LungNeutralL) * WaterDensity // relative to neutral breathing
 	suitBuoy := m.Gear.SuitBuoyKg / math.Pow(ambientP, m.Gear.SuitCompExp)
 	wingBuoy := wingVol * WaterDensity
-	netDownKg := m.Gear.OverweightKg - wingBuoy - suitBuoy
+	netDownKg := m.Gear.OverweightKg - wingBuoy - suitBuoy - lungBuoy
 
-	// 3. Acceleration (positive = sinking)
+	// 4. Acceleration (positive = sinking)
 	accel := netDownKg * G / m.Gear.DiverMassKg
 
-	// 4. Drag (opposes velocity)
+	// 5. Drag (opposes velocity)
 	drag := DragK * m.VelocityMS * math.Abs(m.VelocityMS) / m.Gear.DiverMassKg
 	accel -= drag
 
-	// 5. Integrate
+	// 6. Integrate
 	m.VelocityMS += accel * dt
 	newDepth = depth + m.VelocityMS*dt
 	if newDepth < 0 {
@@ -147,10 +199,11 @@ func (m *Model) Step(wingInput, depth, dt float64) (newDepth float64, gasConsume
 func (m *Model) NetBuoyancyKg(depth float64) float64 {
 	ambientP := 1.0 + depth/10.0
 	wingVol := m.WingGasL / ambientP
+	lungBuoy := (m.LungVolL - LungNeutralL) * WaterDensity
 	suitBuoy := m.Gear.SuitBuoyKg / math.Pow(ambientP, m.Gear.SuitCompExp)
 	wingBuoy := wingVol * WaterDensity
 	// netDownKg is positive when sinking; negate for "buoyancy" (positive = floating)
-	return wingBuoy + suitBuoy - m.Gear.OverweightKg
+	return wingBuoy + suitBuoy + lungBuoy - m.Gear.OverweightKg
 }
 
 // VelocityMMin returns the current velocity in m/min (positive = descending).

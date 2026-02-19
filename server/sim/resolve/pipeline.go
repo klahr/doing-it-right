@@ -10,6 +10,7 @@ type TurnContext struct {
 	TurnNumber  int
 	TurnMin     float64
 	Actions     map[string]protocol.Action
+	LungInputs  map[string]float64 // lung input per player: -1=exhale, 0=neutral, +1=inhale
 	Site        *environment.Site
 }
 
@@ -38,7 +39,8 @@ func ResolveTurn(ctx *TurnContext, divers []DiverData) []DiverTurnResult {
 		results[i].Warnings = warnings
 
 		// Step 2: Movement
-		ApplyMovement(action, d, ctx.TurnMin)
+		lungInput := ctx.LungInputs[d.PlayerID]
+		ApplyMovement(action, d, lungInput, ctx.TurnMin)
 
 		// Step 3: Gas ops
 		gasEvents := ApplyGasOps(action, d, ctx.TurnMin)

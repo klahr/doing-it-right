@@ -61,6 +61,7 @@ type DiverStateView struct {
 	RateMMin     float64          `json:"rate_mmin"`     // current vertical velocity (m/min, positive=descend)
 	WingGasL     float64          `json:"wing_gas_l"`    // current wing gas (surface-equiv L)
 	WingCapL     float64          `json:"wing_cap_l"`    // wing capacity
+	LungVolL     float64          `json:"lung_vol_l"`    // current lung volume (liters)
 	BuoyancyKg   float64          `json:"buoyancy_kg"`   // net buoyancy (positive = floating)
 	Status       DiverStatus      `json:"status"`
 	RunTimeMin   float64          `json:"run_time_min"`  // total elapsed dive time

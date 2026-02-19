@@ -140,10 +140,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg := msg.(type) {
 		case diving.SetRateMsg:
 			return m, m.sendCmd(protocol.TypeSetRate, protocol.SetRateMsg{Rate: msg.Rate})
+		case diving.SetLungInputMsg:
+			return m, m.sendCmd(protocol.TypeSetLung, protocol.SetLungMsg{Input: msg.Input})
 		case diving.CommandMsg:
 			return m, m.sendCmd(protocol.TypeCommand, protocol.CommandMsg{Action: msg.Action})
 		case diving.StopAllMsg:
-			return m, m.sendCmd(protocol.TypeSetRate, protocol.SetRateMsg{Rate: 0})
+			return m, tea.Batch(
+				m.sendCmd(protocol.TypeSetRate, protocol.SetRateMsg{Rate: 0}),
+				m.sendCmd(protocol.TypeSetLung, protocol.SetLungMsg{Input: 0}),
+			)
 		}
 		return m, cmd
 

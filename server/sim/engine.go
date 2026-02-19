@@ -56,6 +56,7 @@ type Engine struct {
 
 	mu         sync.Mutex
 	wingInputs map[string]float64          // current wing input per player (-1, 0, +1)
+	lungInputs map[string]float64          // current lung input per player (-1=exhale, 0=neutral, +1=inhale)
 	commands   map[string][]protocol.Action // queued discrete commands per player
 }
 
@@ -115,9 +116,11 @@ func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, timeScale i
 	}
 
 	wingInputs := make(map[string]float64, len(players))
+	lungInputs := make(map[string]float64, len(players))
 	commands := make(map[string][]protocol.Action, len(players))
 	for _, p := range players {
 		wingInputs[p.ID] = 0
+		lungInputs[p.ID] = 0
 	}
 
 	ts := timeScale
@@ -132,6 +135,7 @@ func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, timeScale i
 		TurnMin:    turnMin,
 		TimeScale:  ts,
 		wingInputs: wingInputs,
+		lungInputs: lungInputs,
 		commands:   commands,
 	}
 }
@@ -186,6 +190,14 @@ func (e *Engine) SetWingInput(playerID string, input float64) {
 	e.wingInputs[playerID] = input
 }
 
+// SetLungInput updates the current lung input for a player.
+// -1 = exhale, 0 = return to neutral, +1 = inhale.
+func (e *Engine) SetLungInput(playerID string, input float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.lungInputs[playerID] = input
+}
+
 // QueueCommand queues a discrete command (gas switch, DSMB, abort) for a player.
 func (e *Engine) QueueCommand(playerID string, action protocol.Action) {
 	e.mu.Lock()
@@ -209,6 +221,10 @@ func (e *Engine) Step() StepResult {
 	wingInputs := make(map[string]float64, len(e.wingInputs))
 	for k, v := range e.wingInputs {
 		wingInputs[k] = v
+	}
+	lungInputs := make(map[string]float64, len(e.lungInputs))
+	for k, v := range e.lungInputs {
+		lungInputs[k] = v
 	}
 	commands := make(map[string][]protocol.Action, len(e.commands))
 	for k, v := range e.commands {
@@ -257,6 +273,7 @@ func (e *Engine) Step() StepResult {
 		TurnNumber: e.Tick,
 		TurnMin:    e.TurnMin,
 		Actions:    actions,
+		LungInputs: lungInputs,
 		Site:       e.Site,
 	}
 
@@ -457,6 +474,7 @@ func (d *DiverState) View(site *environment.Site) protocol.DiverStateView {
 		RateMMin:     d.RateMMin,
 		WingGasL:     d.Buoyancy.WingGasL,
 		WingCapL:     d.Buoyancy.Gear.WingCapL,
+		LungVolL:     d.Buoyancy.LungVolL,
 		BuoyancyKg:   d.Buoyancy.NetBuoyancyKg(d.DepthM),
 		Status:       d.Status,
 		RunTimeMin:   d.RunTimeMin,

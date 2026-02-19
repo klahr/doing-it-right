@@ -97,15 +97,7 @@ func (m Model) View() string {
 	}
 	sb.WriteString(fmt.Sprintf("  Grade: %s\n\n", gradeStyle.Render(d.Grade)))
 
-	// Outcome header
-	outcomeStyle := components.SuccessStyle
-	if d.Outcome == "failure" {
-		outcomeStyle = components.ErrorStyle
-	} else if d.Outcome == "partial" {
-		outcomeStyle = components.WarningStyle
-	}
-	sb.WriteString(components.TitleStyle.Render("Debrief") + "  " +
-		outcomeStyle.Render(strings.ToUpper(d.Outcome)) + "\n\n")
+	sb.WriteString(components.TitleStyle.Render("Debrief") + "\n\n")
 
 	if d.Summary != "" {
 		sb.WriteString("  " + d.Summary + "\n\n")

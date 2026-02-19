@@ -92,6 +92,9 @@ func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, conn 
 	case protocol.TypeSetRate:
 		return h.handleSetRate(ctx, sess, conn, env)
 
+	case protocol.TypeSetLung:
+		return h.handleSetLung(ctx, sess, conn, env)
+
 	case protocol.TypeCommand:
 		return h.handleCommand(ctx, sess, conn, env)
 
@@ -129,6 +132,19 @@ func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, conn
 		return sendError(ctx, conn, "no_dive", "dive not initialized")
 	}
 	state.engine.SetWingInput(sess.Player.ID, msg.Rate)
+	return nil
+}
+
+func (h *Handler) handleSetLung(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
+	msg, err := transport.ParsePayload[protocol.SetLungMsg](env)
+	if err != nil {
+		return sendError(ctx, conn, "invalid_payload", err.Error())
+	}
+	state := h.getDiveState()
+	if state == nil {
+		return sendError(ctx, conn, "no_dive", "dive not initialized")
+	}
+	state.engine.SetLungInput(sess.Player.ID, msg.Input)
 	return nil
 }
 
@@ -182,14 +198,6 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 	}
 	state.mu.Unlock()
 
-	outcome := "success"
-	for _, d := range divers {
-		if d.FinalStatus == protocol.StatusDead {
-			outcome = "failure"
-			break
-		}
-	}
-
 	// Check mission completion
 	if sess.Scenario != nil && sess.Scenario.TargetDepthM > 0 {
 		for _, d := range divers {
@@ -237,7 +245,6 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 
 	sess.Broadcast(ctx, protocol.TypeDebrief, protocol.DebriefMsg{
 		Divers:  divers,
-		Outcome: outcome,
 		Summary: "Dive complete.",
 		Grade:   debriefGrade,
 	})

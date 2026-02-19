@@ -31,6 +31,10 @@ type SetRateMsg struct {
 	Rate float64 `json:"rate"` // wing input: +1=inflate, -1=deflate, 0=hold
 }
 
+type SetLungMsg struct {
+	Input float64 `json:"input"` // lung input: +1=inhale, -1=exhale, 0=return to neutral
+}
+
 type CommandMsg struct {
 	Action Action `json:"action"`
 }
@@ -127,7 +131,6 @@ type DiverDebrief struct {
 
 type DebriefMsg struct {
 	Divers  []DiverDebrief `json:"divers"`
-	Outcome string         `json:"outcome"` // "success", "partial", "failure"
 	Summary string         `json:"summary"`
 	Grade   string         `json:"grade"`
 }
@@ -150,6 +153,7 @@ const (
 	TypeSetReady     = "set_ready"
 	TypeUpdatePlan   = "update_plan"
 	TypeSetRate      = "set_rate"
+	TypeSetLung      = "set_lung"
 	TypeCommand      = "command"
 	TypeLockPlan     = "lock_plan"
 	TypeChat         = "chat"

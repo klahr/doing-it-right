@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -17,12 +18,22 @@ type SetRateMsg struct {
 	Rate float64
 }
 
+// SetLungInputMsg is emitted when the player changes their lung input.
+type SetLungInputMsg struct {
+	Input float64
+}
+
 // CommandMsg is emitted when the player issues a discrete command.
 type CommandMsg struct {
 	Action protocol.Action
 }
 
-// StopAllMsg tells the app to send SetRate(0).
+// lungReleaseMsg is sent after a delay to simulate key release for lung input.
+type lungReleaseMsg struct {
+	seq int // matches lungSeq to avoid stale releases
+}
+
+// StopAllMsg tells the app to send SetRate(0) and SetLung(0).
 type StopAllMsg struct{}
 
 // Model is the diving phase view — the real-time dive computer.
@@ -32,6 +43,8 @@ type Model struct {
 	playerID string
 
 	wingInput float64 // current wing input: -1=deflate, 0=hold, +1=inflate
+	lungInput float64 // current lung input: -1=exhale, 0=neutral, +1=inhale
+	lungSeq   int     // sequence number for lung release timeout
 
 	// Dive plan for the slate
 	plan *protocol.DivePlan
@@ -71,6 +84,8 @@ func (m *Model) SetPlan(plan protocol.DivePlan) {
 	m.safetySkipped = false
 	m.lastRunTimeMin = 0
 	m.wingInput = 0
+	m.lungInput = 0
+	m.lungSeq = 0
 	m.divers = nil
 	m.pendingGas = -1
 	// Extract safety stop parameters from plan (heuristic: SegStop at 3–6m depth)
@@ -187,6 +202,14 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		return m.handleKey(msg)
+
+	case lungReleaseMsg:
+		// Only release if this matches the current sequence (no newer press)
+		if msg.seq == m.lungSeq {
+			m.lungInput = 0
+			return m, func() tea.Msg { return SetLungInputMsg{Input: 0} }
+		}
+		return m, nil
 	}
 	return m, nil
 }
@@ -226,6 +249,26 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		}
 		rate := m.wingInput
 		return m, func() tea.Msg { return SetRateMsg{Rate: rate} }
+
+	case "h", "H":
+		// Exhale — lung input -1; auto-releases after 200ms without repeat
+		m.lungInput = -1
+		m.lungSeq++
+		seq := m.lungSeq
+		return m, tea.Batch(
+			func() tea.Msg { return SetLungInputMsg{Input: -1} },
+			tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return lungReleaseMsg{seq: seq} }),
+		)
+
+	case "l", "L":
+		// Inhale — lung input +1; auto-releases after 200ms without repeat
+		m.lungInput = 1
+		m.lungSeq++
+		seq := m.lungSeq
+		return m, tea.Batch(
+			func() tea.Msg { return SetLungInputMsg{Input: 1} },
+			tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return lungReleaseMsg{seq: seq} }),
+		)
 
 	case "0", " ":
 		// Stop all
@@ -354,22 +397,47 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 			sliderParts = append(sliderParts, components.SubtleStyle.Render(pos))
 		}
 	}
-	sb.WriteString("  Wing: " + strings.Join(sliderParts, " ") + "\n")
+	sb.WriteString("  Wing: " + strings.Join(sliderParts, " "))
+
+	sb.WriteString("\n")
 
 	// Wing gas gauge
+	gaugeBarW := w - 30
+	if gaugeBarW < 5 {
+		gaugeBarW = 5
+	}
 	wingPct := 0.0
 	if s.WingCapL > 0 {
 		wingPct = s.WingGasL / s.WingCapL * 100
 	}
-	wingBarW := w - 30
-	if wingBarW < 5 {
-		wingBarW = 5
-	}
-	wingFilled := int(float64(wingBarW) * wingPct / 100)
-	wingFilled = max(0, min(wingFilled, wingBarW))
+	wingFilled := int(float64(gaugeBarW) * wingPct / 100)
+	wingFilled = max(0, min(wingFilled, gaugeBarW))
 	wingBar := lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Render(strings.Repeat("█", wingFilled))
-	wingEmpty := strings.Repeat("░", wingBarW-wingFilled)
+	wingEmpty := strings.Repeat("░", gaugeBarW-wingFilled)
 	sb.WriteString(fmt.Sprintf("  Wing: %4.1f/%4.0f L %s%s\n", s.WingGasL, s.WingCapL, wingBar, wingEmpty))
+
+	// Lung volume gauge — shows min (1.2L) to max (5.5L), neutral at 3.0L
+	const lungMinL, lungMaxL, lungNeutralL = 1.2, 5.5, 3.0
+	lungRange := lungMaxL - lungMinL
+	lungPct := (s.LungVolL - lungMinL) / lungRange
+	lungFilled := int(float64(gaugeBarW) * lungPct)
+	lungFilled = max(0, min(lungFilled, gaugeBarW))
+	neutralPos := int(float64(gaugeBarW) * (lungNeutralL - lungMinL) / lungRange)
+	lungColor := lipgloss.Color("75")
+	if s.LungVolL < lungNeutralL-0.3 {
+		lungColor = lipgloss.Color("214")
+	}
+	var lungBarParts strings.Builder
+	for i := range gaugeBarW {
+		if i < lungFilled {
+			lungBarParts.WriteString(lipgloss.NewStyle().Foreground(lungColor).Render("█"))
+		} else if i == neutralPos {
+			lungBarParts.WriteString(components.SubtleStyle.Render("│"))
+		} else {
+			lungBarParts.WriteString("░")
+		}
+	}
+	sb.WriteString(fmt.Sprintf("  Lung: %3.1f L    %s\n", s.LungVolL, lungBarParts.String()))
 
 	sb.WriteString("\n")
 
