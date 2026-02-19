@@ -163,8 +163,9 @@ func (m *Model) Step(wingInput, lungInput, depth, dt float64) (newDepth float64,
 				m.LungVolL = LungNeutralL
 			}
 		}
-		// Reset exhale timer once back at or above neutral
-		if m.LungVolL >= LungNeutralL {
+		// Only reset exhale timer when the player has released exhale (input 0)
+		// and lungs have returned to neutral — prevents re-exhale while still holding key
+		if lungInput >= 0 && m.LungVolL >= LungNeutralL {
 			m.ExhaleHeldS = 0
 		}
 	}

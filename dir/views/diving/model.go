@@ -52,13 +52,6 @@ type Model struct {
 	// Plan segment tracking (depth-based, not time-based)
 	activeSegment int // index into plan.Segments
 
-	// Safety stop tracking
-	safetyDepthM   float64 // target depth from plan's safety segment
-	safetyDurMin   float64 // planned duration in minutes
-	safetyTimeMin  float64 // accumulated time within zone
-	safetySkipped  bool    // true if diver left zone without completing the stop
-	lastRunTimeMin float64 // previous tick's RunTimeMin for computing deltas
-
 	// Gas switch confirmation
 	pendingGas int // -1 = no pending switch, >= 0 = awaiting confirmation
 
@@ -80,24 +73,11 @@ func (m *Model) SetPlayerID(id string) {
 func (m *Model) SetPlan(plan protocol.DivePlan) {
 	m.plan = &plan
 	m.activeSegment = 0
-	m.safetyTimeMin = 0
-	m.safetySkipped = false
-	m.lastRunTimeMin = 0
 	m.wingInput = 0
 	m.lungInput = 0
 	m.lungSeq = 0
 	m.divers = nil
 	m.pendingGas = -1
-	// Extract safety stop parameters from plan (heuristic: SegStop at 3–6m depth)
-	m.safetyDepthM = 0
-	m.safetyDurMin = 0
-	for _, seg := range plan.Segments {
-		if seg.Type == protocol.SegStop && seg.DepthM >= 3 && seg.DepthM <= 6 {
-			m.safetyDepthM = seg.DepthM
-			m.safetyDurMin = seg.DurMin
-			break
-		}
-	}
 }
 
 // HandleTick processes a tick message from the server.
@@ -111,18 +91,6 @@ func (m *Model) HandleTick(msg protocol.TickMsg) {
 
 	// Advance plan segment based on depth + direction
 	m.advanceSegment(yours)
-
-	// Accumulate safety stop time when ascending, in zone, and with nitrogen to offgas
-	if m.safetyDurMin > 0 {
-		delta := yours.RunTimeMin - m.lastRunTimeMin
-		inZone := yours.DepthM >= 3.0 && yours.DepthM <= 6.0
-		ascending := yours.RateMMin < -0.5
-		hasNitrogen := yours.TTSMin > 0
-		if delta > 0 && inZone && (ascending || m.safetyTimeMin > 0) && hasNitrogen {
-			m.safetyTimeMin += delta
-		}
-		m.lastRunTimeMin = yours.RunTimeMin
-	}
 }
 
 // advanceSegment moves the active segment forward when depth-based conditions are met.
@@ -148,9 +116,6 @@ func (m *Model) advanceSegment(yours *protocol.DiverStateView) {
 			isSafety := seg.DepthM >= 3 && seg.DepthM <= 6
 			if isSafety {
 				if yours.DepthM < 3.0 {
-					if m.safetyTimeMin < m.safetyDurMin {
-						m.safetySkipped = true
-					}
 					m.activeSegment++
 					continue
 				}
@@ -488,16 +453,16 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 	}
 	sb.WriteString("  Status: " + statusStr + "\n")
 
-	// Safety stop countdown — only show when ascending and there's nitrogen to offgas
+	// Safety stop countdown — driven by server state
 	ascending := s.RateMMin < -0.5
-	if m.safetyDurMin > 0 && s.DepthM > 0 && s.TTSMin > 0 {
+	if s.SafetyStopDurMin > 0 && s.DepthM > 0 && s.TTSMin > 0 {
 		inZone := s.DepthM >= 3.0 && s.DepthM <= 6.0
-		remaining := m.safetyDurMin - m.safetyTimeMin
+		remaining := s.SafetyStopDurMin - s.SafetyStopTimeMin
 		if remaining < 0 {
 			remaining = 0
 		}
 
-		if m.safetyTimeMin > 0 || (inZone && ascending) {
+		if s.SafetyStopTimeMin > 0 || (inZone && ascending) {
 			stopStyle := components.WarningStyle
 			stopLabel := "SAFETY STOP"
 			if remaining <= 0 {
@@ -532,7 +497,7 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 	}
 
 	// Controls help
-	sb.WriteString("\n" + components.SubtleStyle.Render("  k:inflate j:deflate g:gas !:abort 0/spc:stop"))
+	sb.WriteString("\n" + components.SubtleStyle.Render("  k:inflate j:deflate h:exhale l:inhale g:gas !:abort 0/spc:stop"))
 
 	return lipgloss.NewStyle().Width(w).Height(h).Render(sb.String())
 }
@@ -573,7 +538,8 @@ func (m Model) viewReference(s *protocol.DiverStateView, w, h int) string {
 			isSafety := seg.Type == protocol.SegStop && seg.DepthM >= 3 && seg.DepthM <= 6
 			if i < activeIdx || (s != nil && s.Status == protocol.StatusSurfaced) {
 				style = components.SubtleStyle
-				if isSafety && m.safetySkipped {
+				safetySkipped := s != nil && s.SafetyStopDurMin > 0 && s.SafetyStopTimeMin < s.SafetyStopDurMin
+				if isSafety && safetySkipped {
 					marker = components.ErrorStyle.Render("✗ ")
 				} else {
 					marker = components.SuccessStyle.Render("✓ ")

@@ -110,6 +110,7 @@ func main() {
 	bottomTicks := 0
 	safetyTicks := 0
 	currentWing := 0.0
+	currentLung := 0.0
 	maxDepth := 0.0
 	tickCount := 0
 
@@ -179,6 +180,7 @@ func main() {
 		// --- AI diver (proportional controller) ---
 		vel := state.RateMMin
 		newWing := 0.0
+		newLung := 0.0
 
 		switch phase {
 		case "descending":
@@ -235,8 +237,15 @@ func main() {
 			if safetyTicks >= safetyTimeS {
 				phase = "surfacing"
 			}
-			// Hold at safety depth
-			newWing = depthControl(state.DepthM, safetyDepth, vel)
+			// Coarse hold with wing, fine-tune with lungs
+			depthErr := state.DepthM - safetyDepth
+			if math.Abs(depthErr) < 0.5 {
+				// Small error: use lung breathing for trim, keep wing still
+				newLung = clamp(depthErr*3.0, -1, 1) // exhale to sink, inhale to rise
+			} else {
+				// Larger error: use wing
+				newWing = depthControl(state.DepthM, safetyDepth, vel)
+			}
 
 		case "surfacing":
 			if state.DepthM <= 0 {
@@ -255,6 +264,10 @@ func main() {
 		if newWing != currentWing {
 			send(ctx, ws, protocol.TypeSetRate, protocol.SetRateMsg{Rate: newWing})
 			currentWing = newWing
+		}
+		if newLung != currentLung {
+			send(ctx, ws, protocol.TypeSetLung, protocol.SetLungMsg{Input: newLung})
+			currentLung = newLung
 		}
 	}
 
@@ -328,7 +341,7 @@ func printTick(tick int, s protocol.DiverStateView, phase string, wing float64) 
 }
 
 func printDebrief(db protocol.DebriefMsg) {
-	fmt.Printf("\n=== DEBRIEF — %s — Grade: %s ===\n", strings.ToUpper(db.Outcome), db.Grade)
+	fmt.Printf("\n=== DEBRIEF — Grade: %s ===\n", db.Grade)
 	for _, d := range db.Divers {
 		fmt.Printf("  %s: max=%.1fm avg=%.1fm runtime=%.1fmin gas=%.0fL PPO2=%.2f CNS=%.0f%% status=%s\n",
 			d.DisplayName, d.MaxDepthM, d.AvgDepthM, d.RunTimeMin, d.GasConsumedL, d.MaxPPO2, d.PeakCNSPct, d.FinalStatus)

@@ -62,8 +62,10 @@ type DiverStateView struct {
 	WingGasL     float64          `json:"wing_gas_l"`    // current wing gas (surface-equiv L)
 	WingCapL     float64          `json:"wing_cap_l"`    // wing capacity
 	LungVolL     float64          `json:"lung_vol_l"`    // current lung volume (liters)
-	BuoyancyKg   float64          `json:"buoyancy_kg"`   // net buoyancy (positive = floating)
-	Status       DiverStatus      `json:"status"`
+	BuoyancyKg       float64          `json:"buoyancy_kg"`       // net buoyancy (positive = floating)
+	SafetyStopDurMin float64          `json:"safety_stop_dur"`   // planned safety stop duration (0 = none)
+	SafetyStopTimeMin float64         `json:"safety_stop_time"`  // accumulated time in safety zone
+	Status           DiverStatus      `json:"status"`
 	RunTimeMin   float64          `json:"run_time_min"`  // total elapsed dive time
 	MaxDepthM    float64          `json:"max_depth_m"`
 	AvgDepthM    float64          `json:"avg_depth_m"`
