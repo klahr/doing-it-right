@@ -44,6 +44,7 @@ type DiverState struct {
 	SafetyStopDurMin float64 // planned safety stop duration (minutes)
 	SafetyStopTimeMin float64 // accumulated time in safety zone (3–6m)
 	PastMaxDepth      bool    // true once diver has started ascending from max depth area
+	Aborted           bool    // true if the diver used the emergency abort action
 }
 
 // Engine manages the simulation state for all divers.
@@ -292,6 +293,7 @@ func (e *Engine) Step() StepResult {
 		d.Status = dd.Status
 		d.RunTimeMin = dd.RunTimeMin
 		d.MaxDepthM = dd.MaxDepthM
+		d.Aborted = d.Aborted || dd.Aborted
 		d.RateMMin = d.Buoyancy.VelocityMMin()
 
 		// Only track stats for divers that were active this tick

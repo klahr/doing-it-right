@@ -21,4 +21,5 @@ type DiverData struct {
 	Status     protocol.DiverStatus
 	RunTimeMin float64
 	MaxDepthM  float64
+	Aborted    bool
 }

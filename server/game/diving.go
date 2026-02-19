@@ -200,8 +200,9 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 
 	// Check mission completion
 	if sess.Scenario != nil && sess.Scenario.TargetDepthM > 0 {
-		for _, d := range divers {
-			completed := d.MaxDepthM >= sess.Scenario.TargetDepthM && d.FinalStatus == protocol.StatusSurfaced
+		for i, d := range divers {
+			aborted := state.engine.Divers[i].Aborted
+			completed := !aborted && d.MaxDepthM >= sess.Scenario.TargetDepthM && d.FinalStatus == protocol.StatusSurfaced
 			sess.Broadcast(ctx, protocol.TypeMissionComplete, protocol.MissionCompleteMsg{
 				Result: protocol.MissionResult{
 					MissionID:    sess.Scenario.ID,

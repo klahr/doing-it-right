@@ -37,6 +37,7 @@ func ApplyMovement(action protocol.Action, d *DiverData, lungInput float64, turn
 		d.DepthM = 0
 		d.Buoyancy.VelocityMS = 0
 		d.Status = protocol.StatusSurfaced
+		d.Aborted = true
 	}
 
 	// Surface check: diver at or near the surface after having been underwater

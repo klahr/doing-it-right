@@ -10,9 +10,10 @@ import (
 
 // SaveData persists player progress across sessions.
 type SaveData struct {
-	PlayerName string            `json:"player_name"`
-	Completed  []string          `json:"completed"`
-	BestGrades map[string]string `json:"best_grades,omitempty"` // mission ID → best grade (A–F)
+	PlayerName string                       `json:"player_name"`
+	Completed  []string                     `json:"completed"`
+	BestGrades map[string]string            `json:"best_grades,omitempty"`  // mission ID → best grade (A–F)
+	SavedPlans map[string]protocol.DivePlan `json:"saved_plans,omitempty"` // mission ID → last used plan
 }
 
 func savePath() string {
@@ -79,4 +80,18 @@ func (s *SaveData) SetBestGrade(missionID, grade string) {
 // BestGrade returns the best grade for a mission, or "" if none.
 func (s *SaveData) BestGrade(missionID string) string {
 	return s.BestGrades[missionID]
+}
+
+// SetSavedPlan stores a dive plan for a mission.
+func (s *SaveData) SetSavedPlan(missionID string, plan protocol.DivePlan) {
+	if s.SavedPlans == nil {
+		s.SavedPlans = make(map[string]protocol.DivePlan)
+	}
+	s.SavedPlans[missionID] = plan
+}
+
+// SavedPlan returns the saved dive plan for a mission, if any.
+func (s *SaveData) SavedPlan(missionID string) (protocol.DivePlan, bool) {
+	plan, ok := s.SavedPlans[missionID]
+	return plan, ok
 }

@@ -66,6 +66,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.plan != nil {
 				m.planning.SetPlan(*msg.plan)
 			}
+			scenarioID := m.planning.Plan.ScenarioID
+			if scenarioID != "" && scenarioID != "free_dive" {
+				if saved, ok := m.saveData.SavedPlan(scenarioID); ok {
+					m.planning.SetPlan(saved)
+				}
+			}
 			m.view = ViewPlanning
 			return m, tea.Batch(
 				listenCmd(m.chanConn),
@@ -130,6 +136,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case planning.SendPlanMsg:
 			return m, m.sendCmd(protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{Plan: msg.Plan})
 		case planning.StartDiveMsg:
+			scenarioID := m.planning.Plan.ScenarioID
+			if scenarioID != "" && scenarioID != "free_dive" {
+				m.saveData.SetSavedPlan(scenarioID, m.planning.Plan)
+				m.saveData.Save()
+			}
 			return m, m.startDiveCmd()
 		}
 		return m, cmd
@@ -211,6 +222,12 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 		switch msg.Phase {
 		case protocol.PhasePlanning:
 			m.planning.SetSize(m.width, gameViewHeight(m.height))
+			scenarioID := m.planning.Plan.ScenarioID
+			if scenarioID != "" && scenarioID != "free_dive" {
+				if saved, ok := m.saveData.SavedPlan(scenarioID); ok {
+					m.planning.SetPlan(saved)
+				}
+			}
 			m.view = ViewPlanning
 			return m, m.sendCmd(protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{Plan: m.planning.Plan})
 		case protocol.PhaseDiving:
@@ -277,6 +294,12 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 		}
 		switch msg.Phase {
 		case protocol.PhasePlanning:
+			scenarioID := m.planning.Plan.ScenarioID
+			if scenarioID != "" && scenarioID != "free_dive" {
+				if saved, ok := m.saveData.SavedPlan(scenarioID); ok {
+					m.planning.SetPlan(saved)
+				}
+			}
 			m.view = ViewPlanning
 		case protocol.PhaseDiving:
 			m.startDivingView()
