@@ -30,8 +30,18 @@ const (
 	FieldBottomTime
 	FieldGFLow
 	FieldGFHigh
-	FieldWeightbelt
 	fieldCount
+)
+
+// GearField tracks which sub-row is active within the gear section.
+type GearField int
+
+const (
+	GearFieldSuit GearField = iota
+	GearFieldWing
+	GearFieldBackplate
+	GearFieldLead
+	gearFieldCount
 )
 
 // Internal messages emitted by the planning view.
@@ -47,12 +57,17 @@ type Model struct {
 	Scenario *protocol.Scenario
 	Plan     protocol.DivePlan
 
-	focus         Focus
-	field         Field
-	gearCursor    int
-	availableGear []protocol.GearPreset
-	availableGas  []protocol.GasPreset
-	gasCursor     int
+	focus          Focus
+	field          Field
+	gearField      GearField
+	gearCursor     int
+	availableGear  []protocol.GearPreset
+	wingCursor          int
+	availableWings      []protocol.Wing
+	backplateCursor     int
+	availableBackplates []protocol.Backplate
+	availableGas        []protocol.GasPreset
+	gasCursor      int
 	slateCursor   int
 	slateCol      int  // 0=type, 1=depth, 2=time, 3=gas
 	slateEditing  bool // true when editing a cell value
@@ -113,6 +128,28 @@ func (m *Model) Init(scenario *protocol.Scenario) {
 	m.gearCursor = 0
 	m.Plan.Gear = m.availableGear[0]
 	m.Plan.WeightbeltKg = m.availableGear[0].OverweightKg
+
+	// Wings
+	if scenario != nil && len(scenario.AvailableWings) > 0 {
+		m.availableWings = scenario.AvailableWings
+	}
+	if len(m.availableWings) == 0 {
+		m.availableWings = protocol.WingPresets
+	}
+	m.wingCursor = 0
+	m.Plan.Wing = m.availableWings[0]
+
+	// Backplates
+	if scenario != nil && len(scenario.AvailableBackplates) > 0 {
+		m.availableBackplates = scenario.AvailableBackplates
+	}
+	if len(m.availableBackplates) == 0 {
+		m.availableBackplates = protocol.BackplatePresets
+	}
+	m.backplateCursor = 0
+	if m.Plan.Wing.BPW {
+		m.Plan.Backplate = m.availableBackplates[0]
+	}
 
 	// Ensure at least one default cylinder
 	if len(m.Plan.Cylinders) == 0 {
@@ -179,6 +216,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 			if m.field > 0 {
 				m.field--
 			}
+		case FocusGear:
+			m.gearField = m.prevGearField()
 		case FocusSlate:
 			if m.slateCursor > 0 {
 				m.slateCursor--
@@ -196,6 +235,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 			if m.field < fieldCount-1 {
 				m.field++
 			}
+		case FocusGear:
+			m.gearField = m.nextGearField()
 		case FocusSlate:
 			if m.slateCursor < len(m.Plan.Segments)-1 {
 				m.slateCursor++
@@ -212,7 +253,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		case FocusPlan:
 			return m.adjustField(1)
 		case FocusGear:
-			return m.cycleGear(1)
+			return m.cycleGearField(1)
 		case FocusSlate:
 			if m.slateCol < 3 {
 				m.slateCol++
@@ -228,7 +269,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		case FocusPlan:
 			return m.adjustField(-1)
 		case FocusGear:
-			return m.cycleGear(-1)
+			return m.cycleGearField(-1)
 		case FocusSlate:
 			if m.slateCol > 0 {
 				m.slateCol--
@@ -244,7 +285,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		case FocusPlan:
 			return m.adjustField(1)
 		case FocusGear:
-			return m.cycleGear(1)
+			return m.cycleGearField(1)
 		case FocusSlate:
 			return m.adjustSlateField(1)
 		case FocusGas:
@@ -257,7 +298,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		case FocusPlan:
 			return m.adjustField(-1)
 		case FocusGear:
-			return m.cycleGear(-1)
+			return m.cycleGearField(-1)
 		case FocusSlate:
 			return m.adjustSlateField(-1)
 		case FocusGas:
@@ -361,14 +402,6 @@ func (m Model) adjustField(dir int) (Model, tea.Cmd) {
 		if m.Plan.GFHigh > 100 {
 			m.Plan.GFHigh = 100
 		}
-	case FieldWeightbelt:
-		m.Plan.WeightbeltKg += float64(dir)
-		if m.Plan.WeightbeltKg < 0 {
-			m.Plan.WeightbeltKg = 0
-		}
-		if m.Plan.WeightbeltKg > 30 {
-			m.Plan.WeightbeltKg = 30
-		}
 	}
 
 	plan := m.Plan
@@ -377,16 +410,103 @@ func (m Model) adjustField(dir int) (Model, tea.Cmd) {
 	}
 }
 
-func (m Model) cycleGear(dir int) (Model, tea.Cmd) {
+func (m Model) cycleSuit(dir int) (Model, tea.Cmd) {
 	n := len(m.availableGear)
 	if n <= 1 {
 		return m, nil
 	}
 	m.gearCursor = (m.gearCursor + dir + n) % n
 	m.Plan.Gear = m.availableGear[m.gearCursor]
-	m.Plan.WeightbeltKg = m.Plan.Gear.OverweightKg
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
+}
+
+func (m Model) cycleWing(dir int) (Model, tea.Cmd) {
+	n := len(m.availableWings)
+	if n <= 1 {
+		return m, nil
+	}
+	m.wingCursor = (m.wingCursor + dir + n) % n
+	m.Plan.Wing = m.availableWings[m.wingCursor]
+	if m.Plan.Wing.BPW {
+		// Restore backplate if switching to a BPW wing
+		if m.Plan.Backplate.ID == "" && len(m.availableBackplates) > 0 {
+			m.Plan.Backplate = m.availableBackplates[m.backplateCursor]
+		}
+	} else {
+		// Clear backplate for non-BPW wings (wing-vests)
+		m.Plan.Backplate = protocol.Backplate{}
+	}
+	plan := m.Plan
+	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
+}
+
+func (m Model) cycleBackplate(dir int) (Model, tea.Cmd) {
+	if !m.Plan.Wing.BPW {
+		return m, nil
+	}
+	n := len(m.availableBackplates)
+	if n <= 1 {
+		return m, nil
+	}
+	m.backplateCursor = (m.backplateCursor + dir + n) % n
+	m.Plan.Backplate = m.availableBackplates[m.backplateCursor]
+	plan := m.Plan
+	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
+}
+
+func (m Model) adjustLead(dir int) (Model, tea.Cmd) {
+	m.Plan.WeightbeltKg += float64(dir)
+	if m.Plan.WeightbeltKg < 0 {
+		m.Plan.WeightbeltKg = 0
+	}
+	if m.Plan.WeightbeltKg > 30 {
+		m.Plan.WeightbeltKg = 30
+	}
+	plan := m.Plan
+	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
+}
+
+// nextGearField returns the next navigable gear field, skipping backplate
+// when the current wing is not a BPW system.
+func (m Model) nextGearField() GearField {
+	next := m.gearField + 1
+	// Skip backplate if wing doesn't use a backplate
+	if next == GearFieldBackplate && !m.Plan.Wing.BPW {
+		next++
+	}
+	if next >= gearFieldCount {
+		return m.gearField
+	}
+	return next
+}
+
+// prevGearField returns the previous navigable gear field, skipping backplate
+// when the current wing is not a BPW system.
+func (m Model) prevGearField() GearField {
+	prev := m.gearField - 1
+	// Skip backplate if wing doesn't use a backplate
+	if prev == GearFieldBackplate && !m.Plan.Wing.BPW {
+		prev--
+	}
+	if prev < GearFieldSuit {
+		return m.gearField
+	}
+	return prev
+}
+
+func (m Model) cycleGearField(dir int) (Model, tea.Cmd) {
+	switch m.gearField {
+	case GearFieldSuit:
+		return m.cycleSuit(dir)
+	case GearFieldWing:
+		return m.cycleWing(dir)
+	case GearFieldBackplate:
+		return m.cycleBackplate(dir)
+	case GearFieldLead:
+		return m.adjustLead(dir)
+	}
+	return m, nil
 }
 
 // findGasIndex returns the index of a gas label in the available gas list, or -1.
@@ -583,6 +703,24 @@ func (m *Model) SetPlan(plan protocol.DivePlan) {
 	if m.gasCursor >= len(m.Plan.Cylinders) {
 		m.gasCursor = max(0, len(m.Plan.Cylinders)-1)
 	}
+	// Sync wing cursor to match plan's Wing
+	if m.Plan.Wing.ID != "" {
+		for i, w := range m.availableWings {
+			if w.ID == m.Plan.Wing.ID {
+				m.wingCursor = i
+				break
+			}
+		}
+	}
+	// Sync backplate cursor to match plan's Backplate
+	if m.Plan.Backplate.ID != "" {
+		for i, b := range m.availableBackplates {
+			if b.ID == m.Plan.Backplate.ID {
+				m.backplateCursor = i
+				break
+			}
+		}
+	}
 }
 
 // SetError sets an error to display.
@@ -664,7 +802,6 @@ func (m Model) viewPlan(width int) string {
 		{"Bottom Time", fmt.Sprintf("%.0f min", m.Plan.BottomTimeM), FieldBottomTime},
 		{"GF Low", fmt.Sprintf("%d", m.Plan.GFLow), FieldGFLow},
 		{"GF High", fmt.Sprintf("%d", m.Plan.GFHigh), FieldGFHigh},
-		{"Weightbelt", fmt.Sprintf("%.0f kg", m.Plan.WeightbeltKg), FieldWeightbelt},
 	}
 
 	for _, f := range fields {
@@ -679,7 +816,7 @@ func (m Model) viewPlan(width int) string {
 		sb.WriteString(fmt.Sprintf("  %s%s %s\n", cursor, label, style.Render(f.value)))
 	}
 
-	// Gear selection
+	// Gear selection (suit + wing)
 	sb.WriteString("\n")
 	gearTitle := "Gear"
 	if m.focus == FocusGear {
@@ -689,15 +826,62 @@ func (m Model) viewPlan(width int) string {
 	}
 	sb.WriteString(gearTitle + "\n")
 
-	gear := m.Plan.Gear
-	gearStyle := lipgloss.NewStyle()
-	if m.focus == FocusGear {
-		gearStyle = components.ActiveStyle
+	focusGear := m.focus == FocusGear
+
+	// Suit row
+	suitCursor := "    "
+	suitStyle := lipgloss.NewStyle()
+	if focusGear && m.gearField == GearFieldSuit {
+		suitCursor = "  " + components.ActiveStyle.Render("> ")
+		suitStyle = components.ActiveStyle
 	}
-	sb.WriteString(fmt.Sprintf("  %s  %s  Wing: %.0fL\n",
-		gearStyle.Render(gear.Label), gear.SuitType, gear.WingCapL))
-	if m.focus == FocusGear && len(m.availableGear) > 1 {
-		sb.WriteString(components.SubtleStyle.Render("  ←→: cycle gear") + "\n")
+	sb.WriteString(fmt.Sprintf("%s%-6s %s\n",
+		suitCursor, "Suit:", suitStyle.Render(fmt.Sprintf("%s (%s)", m.Plan.Gear.Label, m.Plan.Gear.SuitType))))
+
+	// Wing row
+	wingCursor := "    "
+	wingStyle := lipgloss.NewStyle()
+	if focusGear && m.gearField == GearFieldWing {
+		wingCursor = "  " + components.ActiveStyle.Render("> ")
+		wingStyle = components.ActiveStyle
+	}
+	wingLabel := "none"
+	if m.Plan.Wing.ID != "" {
+		wingLabel = fmt.Sprintf("%s (%dL, %.1fkg)", m.Plan.Wing.Label, int(m.Plan.Wing.CapacityL), m.Plan.Wing.WeightKg)
+	}
+	sb.WriteString(fmt.Sprintf("%s%-6s %s\n",
+		wingCursor, "Wing:", wingStyle.Render(wingLabel)))
+
+	// Backplate row
+	plateCursor := "    "
+	plateStyle := lipgloss.NewStyle()
+	if focusGear && m.gearField == GearFieldBackplate {
+		plateCursor = "  " + components.ActiveStyle.Render("> ")
+		plateStyle = components.ActiveStyle
+	}
+	var plateLabel string
+	if !m.Plan.Wing.BPW {
+		plateLabel = components.SubtleStyle.Render("—")
+	} else if m.Plan.Backplate.ID != "" {
+		plateLabel = plateStyle.Render(fmt.Sprintf("%s (%.1fkg in-water)", m.Plan.Backplate.Label, m.Plan.Backplate.InWaterKg))
+	} else {
+		plateLabel = "none"
+	}
+	sb.WriteString(fmt.Sprintf("%s%-6s %s\n",
+		plateCursor, "Plate:", plateLabel))
+
+	// Lead row
+	leadCursor := "    "
+	leadStyle := lipgloss.NewStyle()
+	if focusGear && m.gearField == GearFieldLead {
+		leadCursor = "  " + components.ActiveStyle.Render("> ")
+		leadStyle = components.ActiveStyle
+	}
+	sb.WriteString(fmt.Sprintf("%s%-6s %s\n",
+		leadCursor, "Lead:", leadStyle.Render(fmt.Sprintf("%.0f kg", m.Plan.WeightbeltKg))))
+
+	if focusGear {
+		sb.WriteString(components.SubtleStyle.Render("  ↑↓: row  ←→: cycle/adjust") + "\n")
 	}
 
 	// Segment table (editable dive slate)
@@ -809,7 +993,7 @@ func (m Model) viewControls() string {
 	case FocusPlan:
 		parts = append(parts, "↑↓: field  ←→: adjust")
 	case FocusGear:
-		parts = append(parts, "←→: cycle gear")
+		parts = append(parts, "↑↓: row  ←→: cycle")
 	case FocusSlate:
 		if m.slateEditing {
 			parts = append(parts, "↑↓: adjust  enter/esc: done")

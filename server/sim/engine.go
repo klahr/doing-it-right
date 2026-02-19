@@ -175,13 +175,19 @@ func makeCylinders(plan *protocol.DivePlan, scenario *protocol.Scenario) []gas.C
 func makeBuoyancyModel(plan *protocol.DivePlan, diverMassKg float64) *buoyancy.Model {
 	gear := protocol.DefaultGearPreset()
 	weightbeltKg := 0.0
+	backplateInWaterKg := 0.0
 	if plan != nil {
 		if plan.Gear.ID != "" {
 			gear = plan.Gear
 		}
 		weightbeltKg = plan.WeightbeltKg
+		backplateInWaterKg = plan.ResolveBackplateInWaterKg()
 	}
-	return buoyancy.NewModelWithGear(gear, diverMassKg, weightbeltKg)
+	wingCapL := gear.WingCapL
+	if plan != nil {
+		wingCapL = plan.ResolveWingCapacityL()
+	}
+	return buoyancy.NewModelWithGear(gear, wingCapL, diverMassKg, weightbeltKg, backplateInWaterKg)
 }
 
 // SetWingInput updates the current wing input for a player.

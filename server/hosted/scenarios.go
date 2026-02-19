@@ -29,13 +29,11 @@ func MissionList() []*protocol.Scenario {
 	}
 }
 
-// Gear preset helpers
+// All gear available in every mission
 var (
-	gearRecWet     = protocol.FindGearPreset("rec_wet")
-	gearRecDry     = protocol.FindGearPreset("rec_dry")
-	gearTechWet    = protocol.FindGearPreset("tech_wet")
-	gearTechDry    = protocol.FindGearPreset("tech_dry")
-	gearExpedition = protocol.FindGearPreset("expedition")
+	allGear       = protocol.GearPresets
+	allWings      = protocol.WingPresets
+	allBackplates = protocol.BackplatePresets
 )
 
 // Gas cylinder helpers
@@ -67,7 +65,9 @@ func mission1() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 26}, {DepthM: 10, TemperatureC: 25},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -83,7 +83,9 @@ func mission2() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 26}, {DepthM: 15, TemperatureC: 24},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -99,7 +101,9 @@ func mission3() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 25}, {DepthM: 22, TemperatureC: 22},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -115,7 +119,9 @@ func mission4() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 25}, {DepthM: 28, TemperatureC: 21},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -131,7 +137,9 @@ func mission5() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 24}, {DepthM: 35, TemperatureC: 20},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -149,7 +157,9 @@ func mission6() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 23}, {DepthM: 40, TemperatureC: 18},
 		},
 		AvailableCylinders: []protocol.CylinderState{air24},
-		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet, gearTechDry},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -165,7 +175,9 @@ func mission7() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 23}, {DepthM: 33, TemperatureC: 18},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("EAN32")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet, gearTechDry},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -181,7 +193,9 @@ func mission8() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 22}, {DepthM: 55, TemperatureC: 16},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air"), cyl("EAN32"), cyl("EAN50")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet, gearTechDry, gearExpedition},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 	}
 }
 
@@ -196,7 +210,9 @@ func mission9() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 22}, {DepthM: 65, TemperatureC: 14},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air"), cyl("EAN32"), cyl("EAN50"), cyl("Tx21/35")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet, gearTechDry, gearExpedition},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 	}
 }
 
@@ -211,7 +227,9 @@ func mission10() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 21}, {DepthM: 78, TemperatureC: 13},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air"), cyl("EAN32"), cyl("EAN50"), cyl("Tx21/35"), cyl("Tx18/45")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet, gearTechDry, gearExpedition},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 	}
 }
 
@@ -226,7 +244,9 @@ func mission11() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 21}, {DepthM: 90, TemperatureC: 12},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air"), cyl("EAN32"), cyl("EAN50"), cyl("O2"), cyl("Tx21/35"), cyl("Tx18/45")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet, gearTechDry, gearExpedition},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 	}
 }
 
@@ -241,6 +261,8 @@ func mission12() *protocol.Scenario {
 			{DepthM: 0, TemperatureC: 21}, {DepthM: 105, TemperatureC: 10},
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air"), cyl("EAN32"), cyl("EAN50"), cyl("O2"), cyl("Tx21/35"), cyl("Tx18/45"), cyl("Tx15/55")},
-		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet, gearTechDry, gearExpedition},
+		AvailableGear:      allGear,
+		AvailableWings:     allWings,
+		AvailableBackplates: allBackplates,
 	}
 }

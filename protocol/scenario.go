@@ -21,5 +21,7 @@ type Scenario struct {
 	TempProfile      []TemperatureProfile `json:"temp_profile"`
 	AvailableCylinders []CylinderState    `json:"available_cylinders"`
 	AvailableGear      []GearPreset       `json:"available_gear"`
+	AvailableWings     []Wing             `json:"available_wings,omitempty"`
+	AvailableBackplates []Backplate       `json:"available_backplates,omitempty"`
 	DefaultPlan      DivePlan             `json:"default_plan"`
 }

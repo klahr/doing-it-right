@@ -369,6 +369,8 @@ func (m *Model) buildFreeDiveScenario() *protocol.Scenario {
 		},
 		AvailableCylinders: cyls,
 		AvailableGear:      protocol.GearPresets,
+		AvailableWings:     protocol.WingPresets,
+		AvailableBackplates: protocol.BackplatePresets,
 	}
 }
 

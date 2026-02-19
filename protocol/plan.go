@@ -87,8 +87,29 @@ type DivePlan struct {
 	GFHigh       int             `json:"gf_high"`         // gradient factor high (0–100)
 	WeightbeltKg float64         `json:"weightbelt_kg"`   // lead weight (kg), affects buoyancy
 	Gear         GearPreset      `json:"gear"`
+	Wing         Wing            `json:"wing,omitzero"`
+	Backplate    Backplate       `json:"backplate,omitzero"`
 	Cylinders    []CylinderState `json:"cylinders"`
 	Segments     []PlanSegment   `json:"segments"`
+}
+
+// ResolveWingCapacityL returns the wing capacity to use for simulation.
+// If a Wing is explicitly set (non-empty ID), its capacity is used.
+// Otherwise falls back to the Gear preset's WingCapL for backward compatibility.
+func (p *DivePlan) ResolveWingCapacityL() float64 {
+	if p.Wing.ID != "" {
+		return p.Wing.CapacityL
+	}
+	return p.Gear.WingCapL
+}
+
+// ResolveBackplateInWaterKg returns the backplate's in-water weight contribution.
+// Returns 0 for plans without a backplate (legacy fallback).
+func (p *DivePlan) ResolveBackplateInWaterKg() float64 {
+	if p.Backplate.ID != "" {
+		return p.Backplate.InWaterKg
+	}
+	return 0
 }
 
 // DefaultSegments returns the 5 core slate entries seeded from the plan's depth and bottom time.

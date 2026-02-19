@@ -9,7 +9,7 @@ func TestGearJSONRoundTrip(t *testing.T) {
 	plan := DivePlan{
 		ScenarioID: "dive_100m",
 		MaxDepthM:  100,
-		Gear:       FindGearPreset("expedition"),
+		Gear:       FindGearPreset("ursuit_softdura"),
 	}
 	b, err := json.Marshal(plan)
 	if err != nil {
@@ -21,13 +21,13 @@ func TestGearJSONRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(b, &plan2); err != nil {
 		t.Fatal(err)
 	}
-	if plan2.Gear.ID != "expedition" {
-		t.Errorf("gear ID = %q, want %q", plan2.Gear.ID, "expedition")
+	if plan2.Gear.ID != "ursuit_softdura" {
+		t.Errorf("gear ID = %q, want %q", plan2.Gear.ID, "ursuit_softdura")
 	}
-	if plan2.Gear.WingCapL != 60 {
-		t.Errorf("wing cap = %.0f, want 60", plan2.Gear.WingCapL)
+	if plan2.Gear.SuitBuoyKg != 2.5 {
+		t.Errorf("suit buoy = %.1f, want 2.5", plan2.Gear.SuitBuoyKg)
 	}
-	if plan2.Gear.OverweightKg != 10 {
-		t.Errorf("overweight = %.0f, want 10", plan2.Gear.OverweightKg)
+	if plan2.Gear.OverweightKg != 7 {
+		t.Errorf("overweight = %.0f, want 7", plan2.Gear.OverweightKg)
 	}
 }

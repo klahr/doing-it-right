@@ -80,18 +80,21 @@ func NewModel() *Model {
 
 // NewModelWithGear returns a buoyancy model configured from a gear preset,
 // starting with enough wing gas for neutral buoyancy at the surface.
-// diverMassKg sets the body mass for physics; weightbeltKg overrides lead
-// weight if > 0, otherwise the gear preset's OverweightKg is used.
-func NewModelWithGear(gear protocol.GearPreset, diverMassKg float64, weightbeltKg float64) *Model {
+// wingCapL overrides the wing capacity from the gear preset (used when a
+// specific Wing is selected). diverMassKg sets the body mass for physics;
+// weightbeltKg is the lead weight and backplateInWaterKg is the backplate's
+// in-water negative buoyancy. If either is > 0, overweight = weightbeltKg +
+// backplateInWaterKg. Otherwise the gear preset's OverweightKg is used.
+func NewModelWithGear(gear protocol.GearPreset, wingCapL float64, diverMassKg float64, weightbeltKg float64, backplateInWaterKg float64) *Model {
 	overweight := gear.OverweightKg
-	if weightbeltKg > 0 {
-		overweight = weightbeltKg
+	if weightbeltKg > 0 || backplateInWaterKg > 0 {
+		overweight = weightbeltKg + backplateInWaterKg
 	}
 	if diverMassKg <= 0 {
 		diverMassKg = protocol.DefaultDiverWeightKg
 	}
 	gc := GearConfig{
-		WingCapL:     gear.WingCapL,
+		WingCapL:     wingCapL,
 		SuitBuoyKg:   gear.SuitBuoyKg,
 		SuitCompExp:  gear.SuitCompExp,
 		OverweightKg: overweight,
