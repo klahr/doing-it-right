@@ -104,6 +104,11 @@ func ComputeGrade(in GradeInput) string {
 
 	grade := pointsToGrade(points)
 
+	// Hard override: any violation → cap at B
+	if len(in.Violations) > 0 && gradeRank(grade) > gradeRank("B") {
+		grade = "B"
+	}
+
 	// Hard override: didn't reach target depth → cap at D
 	if didntReachTarget && gradeRank(grade) > gradeRank("D") {
 		grade = "D"

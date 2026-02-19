@@ -125,8 +125,11 @@ func (m *Model) Init(scenario *protocol.Scenario) {
 		}}
 	}
 
-	// Seed the dive slate with default segments
-	m.Plan.Segments = m.Plan.DefaultSegments()
+	// Seed the dive slate for recreational missions (tech missions start empty)
+	if scenario != nil && scenario.DefaultPlan.BottomTimeM > 0 {
+		m.Plan.BottomTimeM = scenario.DefaultPlan.BottomTimeM
+		m.Plan.Segments = m.Plan.DefaultSegments()
+	}
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -311,6 +314,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m, nil
 
 	case "D":
+		if err := m.validatePlan(); err != "" {
+			m.err = err
+			return m, nil
+		}
 		return m, func() tea.Msg { return StartDiveMsg{} }
 	}
 
@@ -590,6 +597,17 @@ func (m *Model) SetSize(w, h int) {
 	m.height = h
 }
 
+// validatePlan checks the plan is ready to dive.
+func (m Model) validatePlan() string {
+	if len(m.Plan.Segments) == 0 {
+		return "Add at least one segment to the dive slate"
+	}
+	if len(m.Plan.Cylinders) == 0 {
+		return "Add at least one gas cylinder"
+	}
+	return ""
+}
+
 func (m Model) View() string {
 	if m.width < 40 {
 		return "Terminal too narrow"
@@ -694,7 +712,7 @@ func (m Model) viewPlan(width int) string {
 	sb.WriteString(slateTitle + "\n")
 
 	if len(m.Plan.Segments) == 0 {
-		sb.WriteString(components.SubtleStyle.Render("  (no segments)") + "\n")
+		sb.WriteString(components.SubtleStyle.Render("  (empty slate — press 'a' to add a segment)") + "\n")
 	} else {
 		sb.WriteString(components.SubtleStyle.Render("  Type     Depth  Time   Run   Gas") + "\n")
 		sb.WriteString(components.SubtleStyle.Render("  " + strings.Repeat("─", width-4)) + "\n")

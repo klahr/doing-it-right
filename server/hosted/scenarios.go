@@ -68,6 +68,7 @@ func mission1() *protocol.Scenario {
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air")},
 		AvailableGear:      []protocol.GearPreset{gearRecWet},
+		DefaultPlan:        protocol.DivePlan{BottomTimeM: 20},
 	}
 }
 
@@ -83,6 +84,7 @@ func mission2() *protocol.Scenario {
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air")},
 		AvailableGear:      []protocol.GearPreset{gearRecWet},
+		DefaultPlan:        protocol.DivePlan{BottomTimeM: 20},
 	}
 }
 
@@ -98,6 +100,7 @@ func mission3() *protocol.Scenario {
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air")},
 		AvailableGear:      []protocol.GearPreset{gearRecWet},
+		DefaultPlan:        protocol.DivePlan{BottomTimeM: 20},
 	}
 }
 
@@ -113,6 +116,7 @@ func mission4() *protocol.Scenario {
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air")},
 		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry},
+		DefaultPlan:        protocol.DivePlan{BottomTimeM: 20},
 	}
 }
 
@@ -128,6 +132,7 @@ func mission5() *protocol.Scenario {
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("Air")},
 		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet},
+		DefaultPlan:        protocol.DivePlan{BottomTimeM: 20},
 	}
 }
 
@@ -145,6 +150,7 @@ func mission6() *protocol.Scenario {
 		},
 		AvailableCylinders: []protocol.CylinderState{air24},
 		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet, gearTechDry},
+		DefaultPlan:        protocol.DivePlan{BottomTimeM: 20},
 	}
 }
 
@@ -160,6 +166,7 @@ func mission7() *protocol.Scenario {
 		},
 		AvailableCylinders: []protocol.CylinderState{cylActive("EAN32")},
 		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet, gearTechDry},
+		DefaultPlan:        protocol.DivePlan{BottomTimeM: 20},
 	}
 }
 

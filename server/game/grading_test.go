@@ -112,7 +112,7 @@ func TestComputeGrade(t *testing.T) {
 			want: "B",
 		},
 		{
-			name: "warning violations mild penalty",
+			name: "warning violations cap at B",
 			input: GradeInput{
 				Violations: []protocol.Violation{
 					{ID: "high_ppo2", Severity: protocol.SeverityWarning, Count: 3},
@@ -127,7 +127,7 @@ func TestComputeGrade(t *testing.T) {
 				PlanMaxDepthM: 30,
 				FinalStatus:   protocol.StatusSurfaced,
 			},
-			want: "A",
+			want: "B",
 		},
 	}
 
