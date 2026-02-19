@@ -9,16 +9,19 @@ import (
 
 // GradeInput holds the metrics needed to compute a dive grade.
 type GradeInput struct {
-	Violations    []protocol.Violation
-	MaxPPO2       float64
-	PeakCNSPct    float64
-	PeakStressPct float64
-	GasConsumedL  float64
-	AvgDepthM     float64
-	RunTimeMin    float64
-	MaxDepthM     float64
-	PlanMaxDepthM float64
-	FinalStatus   protocol.DiverStatus
+	Violations       []protocol.Violation
+	MaxPPO2          float64
+	PeakCNSPct       float64
+	PeakStressPct    float64
+	GasConsumedL     float64
+	AvgDepthM        float64
+	RunTimeMin       float64
+	MaxDepthM        float64
+	PlanMaxDepthM    float64
+	FinalStatus      protocol.DiverStatus
+	MaxAscentMMin    float64
+	SafetyStopNeeded bool    // true if the plan included a safety stop
+	SafetyStopDone   bool    // true if the diver completed the safety stop
 }
 
 // ComputeGrade returns a letter grade "A" through "F" for a dive.
@@ -103,6 +106,18 @@ func ComputeGrade(in GradeInput) string {
 	}
 
 	grade := pointsToGrade(points)
+
+	// Hard override: ascent rate > 18 m/min → F (uncontrolled ascent)
+	if in.MaxAscentMMin > 18 {
+		return "F"
+	}
+
+	// Hard override: skipped safety stop → cap at D
+	if in.SafetyStopNeeded && !in.SafetyStopDone {
+		if protocol.GradeRank(grade) > protocol.GradeRank("D") {
+			grade = "D"
+		}
+	}
 
 	// Hard override: any violation → cap at B
 	if len(in.Violations) > 0 && protocol.GradeRank(grade) > protocol.GradeRank("B") {

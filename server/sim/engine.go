@@ -40,6 +40,10 @@ type DiverState struct {
 	MaxDescentMMin   float64 // max descent rate (positive value, m/min)
 	ViolationCounts    map[string]protocol.Violation // accumulated violations by event ID
 	ActiveViolationIDs map[string]bool               // violations active in the previous tick (for edge detection)
+	SafetyStopNeeded bool    // true if the plan included a safety stop
+	SafetyStopDurMin float64 // planned safety stop duration (minutes)
+	SafetyStopTimeMin float64 // accumulated time in safety zone (3–6m)
+	PastMaxDepth      bool    // true once diver has started ascending from max depth area
 }
 
 // Engine manages the simulation state for all divers.
@@ -71,6 +75,19 @@ func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, timeScale i
 		}
 	}
 
+	// Extract safety stop from plan
+	safetyNeeded := false
+	safetyDur := 0.0
+	if plan != nil {
+		for _, seg := range plan.Segments {
+			if seg.Type == protocol.SegStop && seg.DepthM >= 3 && seg.DepthM <= 6 {
+				safetyNeeded = true
+				safetyDur = seg.DurMin
+				break
+			}
+		}
+	}
+
 	divers := make([]*DiverState, len(players))
 	for i, p := range players {
 		cyls := makeCylinders(plan, scenario)
@@ -91,6 +108,8 @@ func NewEngine(plan *protocol.DivePlan, scenario *protocol.Scenario, timeScale i
 			Status:             protocol.StatusOK,
 			ViolationCounts:    make(map[string]protocol.Violation),
 			ActiveViolationIDs: make(map[string]bool),
+			SafetyStopNeeded:   safetyNeeded,
+			SafetyStopDurMin:   safetyDur,
 		}
 		divers[i] = ds
 	}
@@ -305,6 +324,16 @@ func (e *Engine) Step() StepResult {
 				d.Physio.Workload, d.Physio.StressMultiplier(), d.Physio.ColdMultiplier(),
 			)
 			d.GasConsumed += consumed
+
+			// Track safety stop: accumulate time in 3–6m zone once ascending from depth
+			if d.SafetyStopNeeded {
+				if d.DepthM < d.MaxDepthM*0.8 {
+					d.PastMaxDepth = true
+				}
+				if d.PastMaxDepth && d.DepthM >= 3.0 && d.DepthM <= 6.0 {
+					d.SafetyStopTimeMin += e.TurnMin
+				}
+			}
 		}
 
 		// Track violations: only count when a violation starts (not active in previous tick)

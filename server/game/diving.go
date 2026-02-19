@@ -211,17 +211,21 @@ func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, st
 		planMaxDepth = sess.Plan.MaxDepthM
 	}
 	for i, d := range divers {
+		ed := state.engine.Divers[i]
 		divers[i].Grade = ComputeGrade(GradeInput{
-			Violations:    d.Violations,
-			MaxPPO2:       d.MaxPPO2,
-			PeakCNSPct:    d.PeakCNSPct,
-			PeakStressPct: d.PeakStressPct,
-			GasConsumedL:  d.GasConsumedL,
-			AvgDepthM:     d.AvgDepthM,
-			RunTimeMin:    d.RunTimeMin,
-			MaxDepthM:     d.MaxDepthM,
-			PlanMaxDepthM: planMaxDepth,
-			FinalStatus:   d.FinalStatus,
+			Violations:       d.Violations,
+			MaxPPO2:          d.MaxPPO2,
+			PeakCNSPct:       d.PeakCNSPct,
+			PeakStressPct:    d.PeakStressPct,
+			GasConsumedL:     d.GasConsumedL,
+			AvgDepthM:        d.AvgDepthM,
+			RunTimeMin:       d.RunTimeMin,
+			MaxDepthM:        d.MaxDepthM,
+			PlanMaxDepthM:    planMaxDepth,
+			FinalStatus:      d.FinalStatus,
+			MaxAscentMMin:    ed.MaxAscentMMin,
+			SafetyStopNeeded: ed.SafetyStopNeeded,
+			SafetyStopDone:   ed.SafetyStopTimeMin >= ed.SafetyStopDurMin,
 		})
 	}
 
