@@ -125,9 +125,8 @@ func (m *Model) Init(scenario *protocol.Scenario) {
 		}}
 	}
 
-	// Seed the dive slate for recreational missions (tech missions start empty)
-	if scenario != nil && scenario.DefaultPlan.BottomTimeM > 0 {
-		m.Plan.BottomTimeM = scenario.DefaultPlan.BottomTimeM
+	// Seed the dive slate with default segments
+	if scenario != nil {
 		m.Plan.Segments = m.Plan.DefaultSegments()
 	}
 }
