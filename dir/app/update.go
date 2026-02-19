@@ -200,7 +200,9 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 	switch env.Type {
 	case protocol.TypePhaseChanged:
 		var msg protocol.PhaseChangedMsg
-		json.Unmarshal(env.Payload, &msg)
+		if err := json.Unmarshal(env.Payload, &msg); err != nil {
+			return m, nil
+		}
 		switch msg.Phase {
 		case protocol.PhasePlanning:
 			m.planning.SetSize(m.width, gameViewHeight(m.height))
@@ -214,7 +216,9 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 
 	case protocol.TypePlanUpdated:
 		var msg protocol.PlanUpdatedMsg
-		json.Unmarshal(env.Payload, &msg)
+		if err := json.Unmarshal(env.Payload, &msg); err != nil {
+			return m, nil
+		}
 		// Only update if it came from another connection
 		if msg.PlayerID != m.playerID {
 			m.planning.SetPlan(msg.Plan)
@@ -222,7 +226,9 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 
 	case protocol.TypeTick:
 		var msg protocol.TickMsg
-		json.Unmarshal(env.Payload, &msg)
+		if err := json.Unmarshal(env.Payload, &msg); err != nil {
+			return m, nil
+		}
 		m.diving.HandleTick(msg)
 
 	case protocol.TypeDiveComplete:
@@ -231,7 +237,9 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 
 	case protocol.TypeMissionComplete:
 		var msg protocol.MissionCompleteMsg
-		json.Unmarshal(env.Payload, &msg)
+		if err := json.Unmarshal(env.Payload, &msg); err != nil {
+			return m, nil
+		}
 		m.debrief.HandleMissionComplete(msg.Result)
 		m.missionID = msg.Result.MissionID
 		if msg.Result.Completed {
@@ -241,7 +249,9 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 
 	case protocol.TypeDebrief:
 		var msg protocol.DebriefMsg
-		json.Unmarshal(env.Payload, &msg)
+		if err := json.Unmarshal(env.Payload, &msg); err != nil {
+			return m, nil
+		}
 		m.debrief.HandleDebrief(msg)
 		if m.missionID != "" && msg.Grade != "" {
 			m.saveData.SetBestGrade(m.missionID, msg.Grade)
@@ -251,7 +261,9 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 
 	case protocol.TypeStateSync:
 		var msg protocol.StateSyncMsg
-		json.Unmarshal(env.Payload, &msg)
+		if err := json.Unmarshal(env.Payload, &msg); err != nil {
+			return m, nil
+		}
 		if msg.Scenario != nil {
 			m.planning.Init(msg.Scenario)
 		}
@@ -269,7 +281,9 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 
 	case protocol.TypeError:
 		var msg protocol.ErrorMsg
-		json.Unmarshal(env.Payload, &msg)
+		if err := json.Unmarshal(env.Payload, &msg); err != nil {
+			return m, nil
+		}
 		errStr := msg.Code + ": " + msg.Message
 		switch m.view {
 		case ViewConnect:

@@ -720,10 +720,10 @@ func (m Model) viewPlan(width int) string {
 		var runMin float64
 		for i, seg := range m.Plan.Segments {
 			runMin += seg.DurMin
-			typeStr := segTypeLabel(seg.Type)
-			depthStr := segDepthStr(seg)
-			durStr := segDurStr(seg)
-			runStr := fmtMMSS(runMin)
+			typeStr := components.SegTypeLabel(seg.Type)
+			depthStr := components.SegDepthStr(seg)
+			durStr := components.SegDurStr(seg)
+			runStr := components.FmtMMSS(runMin)
 			gasStr := "?"
 			if seg.Gas < len(m.Plan.Cylinders) {
 				gasStr = m.Plan.Cylinders[seg.Gas].GasMix.Label
@@ -756,43 +756,6 @@ func (m Model) viewPlan(width int) string {
 	return lipgloss.NewStyle().Width(width).Render(sb.String())
 }
 
-func segTypeLabel(t protocol.SegmentType) string {
-	switch t {
-	case protocol.SegDescend:
-		return "DESCEND"
-	case protocol.SegStop:
-		return "STOP"
-	case protocol.SegAscend:
-		return "ASCEND"
-	case protocol.SegSwitch:
-		return "SWITCH"
-	default:
-		return "???"
-	}
-}
-
-func segDepthStr(seg protocol.PlanSegment) string {
-	switch seg.Type {
-	case protocol.SegDescend, protocol.SegAscend:
-		return fmt.Sprintf("→%2.0fm", seg.DepthM)
-	default:
-		return fmt.Sprintf("%3.0fm", seg.DepthM)
-	}
-}
-
-func fmtMMSS(durMin float64) string {
-	totalSec := int(durMin * 60)
-	m := totalSec / 60
-	s := totalSec % 60
-	return fmt.Sprintf("%02d:%02d", m, s)
-}
-
-func segDurStr(seg protocol.PlanSegment) string {
-	if seg.DurMin == 0 {
-		return "  -- "
-	}
-	return fmtMMSS(seg.DurMin)
-}
 
 func (m Model) viewSidebar(width int) string {
 	var sb strings.Builder

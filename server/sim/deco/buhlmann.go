@@ -8,7 +8,7 @@ import (
 
 const numCompartments = 16
 
-// Model is the Bühlmann ZHL-16C decompression model (6 compartments).
+// Model is the Bühlmann ZHL-16C decompression model (16 compartments).
 type Model struct {
 	Tissues  [numCompartments]TissueState
 	GFLow    int

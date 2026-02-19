@@ -105,12 +105,12 @@ func ComputeGrade(in GradeInput) string {
 	grade := pointsToGrade(points)
 
 	// Hard override: any violation → cap at B
-	if len(in.Violations) > 0 && gradeRank(grade) > gradeRank("B") {
+	if len(in.Violations) > 0 && protocol.GradeRank(grade) > protocol.GradeRank("B") {
 		grade = "B"
 	}
 
 	// Hard override: didn't reach target depth → cap at D
-	if didntReachTarget && gradeRank(grade) > gradeRank("D") {
+	if didntReachTarget && protocol.GradeRank(grade) > protocol.GradeRank("D") {
 		grade = "D"
 	}
 
@@ -132,18 +132,3 @@ func pointsToGrade(points int) string {
 	}
 }
 
-// gradeRank returns a numeric rank where lower is worse (F=0, D=1, C=2, B=3, A=4).
-func gradeRank(grade string) int {
-	switch grade {
-	case "A":
-		return 4
-	case "B":
-		return 3
-	case "C":
-		return 2
-	case "D":
-		return 1
-	default:
-		return 0
-	}
-}

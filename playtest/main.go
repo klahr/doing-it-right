@@ -65,7 +65,9 @@ func main() {
 	env := recv(ctx, ws)
 	expect(env, protocol.TypeConnected)
 	var connected protocol.ConnectedMsg
-	json.Unmarshal(env.Payload, &connected)
+	if err := json.Unmarshal(env.Payload, &connected); err != nil {
+		die("unmarshal connected", err)
+	}
 	playerID := connected.PlayerID
 	fmt.Printf("[x] Connected (player %s...) phase=%s\n", playerID[:8], connected.Phase)
 
@@ -117,7 +119,9 @@ func main() {
 		switch env.Type {
 		case protocol.TypeMissionComplete:
 			var mc protocol.MissionCompleteMsg
-			json.Unmarshal(env.Payload, &mc)
+			if err := json.Unmarshal(env.Payload, &mc); err != nil {
+				die("unmarshal mission_complete", err)
+			}
 			status := "FAILED"
 			if mc.Result.Completed {
 				status = "COMPLETE"
@@ -127,13 +131,17 @@ func main() {
 
 		case protocol.TypeDiveComplete:
 			var dc protocol.DiveCompleteMsg
-			json.Unmarshal(env.Payload, &dc)
+			if err := json.Unmarshal(env.Payload, &dc); err != nil {
+				die("unmarshal dive_complete", err)
+			}
 			fmt.Printf("\n[x] Dive complete: %s\n", dc.Reason)
 			continue
 
 		case protocol.TypeDebrief:
 			var db protocol.DebriefMsg
-			json.Unmarshal(env.Payload, &db)
+			if err := json.Unmarshal(env.Payload, &db); err != nil {
+				die("unmarshal debrief", err)
+			}
 			printDebrief(db)
 			continue
 
@@ -148,7 +156,9 @@ func main() {
 		}
 
 		var tick protocol.TickMsg
-		json.Unmarshal(env.Payload, &tick)
+		if err := json.Unmarshal(env.Payload, &tick); err != nil {
+			die("unmarshal tick", err)
+		}
 		tickCount++
 
 		var state *protocol.DiverStateView

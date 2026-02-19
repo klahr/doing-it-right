@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"git.sr.ht/~klahr/doing-it-right/protocol"
 )
 
 // SaveData persists player progress across sessions.
@@ -25,7 +27,9 @@ func Load() SaveData {
 		return SaveData{}
 	}
 	var s SaveData
-	json.Unmarshal(data, &s)
+	if err := json.Unmarshal(data, &s); err != nil {
+		return SaveData{}
+	}
 	return s
 }
 
@@ -60,28 +64,13 @@ func (s *SaveData) AddCompleted(missionID string) {
 	s.Completed = append(s.Completed, missionID)
 }
 
-// gradeRank returns a numeric rank where higher is better (A=4, F=0).
-func gradeRank(grade string) int {
-	switch grade {
-	case "A":
-		return 4
-	case "B":
-		return 3
-	case "C":
-		return 2
-	case "D":
-		return 1
-	default:
-		return 0
-	}
-}
 
 // SetBestGrade records a grade, keeping the best one per mission.
 func (s *SaveData) SetBestGrade(missionID, grade string) {
 	if s.BestGrades == nil {
 		s.BestGrades = make(map[string]string)
 	}
-	if prev, ok := s.BestGrades[missionID]; ok && gradeRank(prev) >= gradeRank(grade) {
+	if prev, ok := s.BestGrades[missionID]; ok && protocol.GradeRank(prev) >= protocol.GradeRank(grade) {
 		return
 	}
 	s.BestGrades[missionID] = grade
