@@ -99,10 +99,12 @@ func NewModelWithGear(gear protocol.GearPreset, diverMassKg float64, weightbeltK
 func (m *Model) Step(wingInput, depth, dt float64) (newDepth float64, gasConsumedL float64) {
 	ambientP := 1.0 + depth/10.0
 
-	// 1. Adjust wing gas from player input
+	// 1. Adjust wing gas from player input.
+	// Both LP inflator and dump valve operate at ambient pressure,
+	// so flow rate in surface-equivalent liters scales with depth.
 	var added float64
 	if wingInput > 0 {
-		added = wingInput * InflateRateLPS * dt
+		added = wingInput * InflateRateLPS * ambientP * dt
 		if m.WingGasL+added > m.Gear.WingCapL {
 			added = m.Gear.WingCapL - m.WingGasL
 		}
@@ -112,7 +114,7 @@ func (m *Model) Step(wingInput, depth, dt float64) (newDepth float64, gasConsume
 		m.WingGasL += added
 		gasConsumedL = added
 	} else if wingInput < 0 {
-		m.WingGasL += wingInput * DeflateRateLPS * dt // wingInput is negative
+		m.WingGasL += wingInput * DeflateRateLPS * ambientP * dt // wingInput is negative
 		if m.WingGasL < 0 {
 			m.WingGasL = 0
 		}
