@@ -422,6 +422,9 @@ func (e *Engine) CompletionReason() string {
 		if d.Status == protocol.StatusDead {
 			return "emergency"
 		}
+		if d.Aborted {
+			return "abort"
+		}
 	}
 	return "surfaced"
 }
