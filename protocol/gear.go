@@ -118,3 +118,33 @@ func FindBackplate(id string) Backplate {
 	}
 	return Backplate{}
 }
+
+// Fin describes a pair of diving fins with real-world specs.
+type Fin struct {
+	ID       string  `json:"id"`
+	Label    string  `json:"label"`
+	WeightKg float64 `json:"weight_kg"` // dry weight per pair
+}
+
+// FinPresets lists available fins with manufacturer specs.
+var FinPresets = []Fin{
+	// Recreational
+	{ID: "cressi_frog_plus", Label: "Cressi Frog Plus", WeightKg: 0.9},
+	{ID: "mares_avanti_quattro", Label: "Mares Avanti Quattro+", WeightKg: 1.9},
+	{ID: "scubapro_seawing_nova", Label: "Scubapro Seawing Nova", WeightKg: 2.1},
+	// Technical
+	{ID: "hollis_f1", Label: "Hollis F1", WeightKg: 1.9},
+	{ID: "dive_rite_xt", Label: "Dive Rite XT", WeightKg: 1.8},
+	{ID: "apeks_rk3", Label: "Apeks RK3", WeightKg: 2.2},
+	{ID: "scubapro_jet_fin", Label: "ScubaPro Jet Fin", WeightKg: 3.1},
+}
+
+// FindFin returns the fin with the given ID, or an empty Fin if not found.
+func FindFin(id string) Fin {
+	for _, f := range FinPresets {
+		if f.ID == id {
+			return f
+		}
+	}
+	return Fin{}
+}

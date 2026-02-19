@@ -40,6 +40,7 @@ const (
 	GearFieldSuit GearField = iota
 	GearFieldWing
 	GearFieldBackplate
+	GearFieldFins
 	GearFieldLead
 	gearFieldCount
 )
@@ -66,6 +67,8 @@ type Model struct {
 	availableWings      []protocol.Wing
 	backplateCursor     int
 	availableBackplates []protocol.Backplate
+	finCursor           int
+	availableFins       []protocol.Fin
 	availableGas        []protocol.GasPreset
 	gasCursor      int
 	slateCursor   int
@@ -150,6 +153,16 @@ func (m *Model) Init(scenario *protocol.Scenario) {
 	if m.Plan.Wing.BPW {
 		m.Plan.Backplate = m.availableBackplates[0]
 	}
+
+	// Fins
+	if scenario != nil && len(scenario.AvailableFins) > 0 {
+		m.availableFins = scenario.AvailableFins
+	}
+	if len(m.availableFins) == 0 {
+		m.availableFins = protocol.FinPresets
+	}
+	m.finCursor = 0
+	m.Plan.Fins = m.availableFins[0]
 
 	// Ensure at least one default cylinder
 	if len(m.Plan.Cylinders) == 0 {
@@ -455,6 +468,17 @@ func (m Model) cycleBackplate(dir int) (Model, tea.Cmd) {
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 }
 
+func (m Model) cycleFins(dir int) (Model, tea.Cmd) {
+	n := len(m.availableFins)
+	if n <= 1 {
+		return m, nil
+	}
+	m.finCursor = (m.finCursor + dir + n) % n
+	m.Plan.Fins = m.availableFins[m.finCursor]
+	plan := m.Plan
+	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
+}
+
 func (m Model) adjustLead(dir int) (Model, tea.Cmd) {
 	m.Plan.WeightbeltKg += float64(dir)
 	if m.Plan.WeightbeltKg < 0 {
@@ -503,6 +527,8 @@ func (m Model) cycleGearField(dir int) (Model, tea.Cmd) {
 		return m.cycleWing(dir)
 	case GearFieldBackplate:
 		return m.cycleBackplate(dir)
+	case GearFieldFins:
+		return m.cycleFins(dir)
 	case GearFieldLead:
 		return m.adjustLead(dir)
 	}
@@ -721,6 +747,15 @@ func (m *Model) SetPlan(plan protocol.DivePlan) {
 			}
 		}
 	}
+	// Sync fin cursor to match plan's Fins
+	if m.Plan.Fins.ID != "" {
+		for i, f := range m.availableFins {
+			if f.ID == m.Plan.Fins.ID {
+				m.finCursor = i
+				break
+			}
+		}
+	}
 }
 
 // SetError sets an error to display.
@@ -869,6 +904,20 @@ func (m Model) viewPlan(width int) string {
 	}
 	sb.WriteString(fmt.Sprintf("%s%-6s %s\n",
 		plateCursor, "Plate:", plateLabel))
+
+	// Fins row
+	finsCursor := "    "
+	finsStyle := lipgloss.NewStyle()
+	if focusGear && m.gearField == GearFieldFins {
+		finsCursor = "  " + components.ActiveStyle.Render("> ")
+		finsStyle = components.ActiveStyle
+	}
+	finsLabel := "none"
+	if m.Plan.Fins.ID != "" {
+		finsLabel = fmt.Sprintf("%s (%.1fkg)", m.Plan.Fins.Label, m.Plan.Fins.WeightKg)
+	}
+	sb.WriteString(fmt.Sprintf("%s%-6s %s\n",
+		finsCursor, "Fins:", finsStyle.Render(finsLabel)))
 
 	// Lead row
 	leadCursor := "    "

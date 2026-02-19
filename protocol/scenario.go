@@ -23,5 +23,6 @@ type Scenario struct {
 	AvailableGear      []GearPreset       `json:"available_gear"`
 	AvailableWings     []Wing             `json:"available_wings,omitempty"`
 	AvailableBackplates []Backplate       `json:"available_backplates,omitempty"`
+	AvailableFins       []Fin            `json:"available_fins,omitempty"`
 	DefaultPlan      DivePlan             `json:"default_plan"`
 }

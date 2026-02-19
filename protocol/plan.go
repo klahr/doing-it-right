@@ -89,6 +89,7 @@ type DivePlan struct {
 	Gear         GearPreset      `json:"gear"`
 	Wing         Wing            `json:"wing,omitzero"`
 	Backplate    Backplate       `json:"backplate,omitzero"`
+	Fins         Fin             `json:"fins,omitzero"`
 	Cylinders    []CylinderState `json:"cylinders"`
 	Segments     []PlanSegment   `json:"segments"`
 }

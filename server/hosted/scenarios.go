@@ -34,6 +34,7 @@ var (
 	allGear       = protocol.GearPresets
 	allWings      = protocol.WingPresets
 	allBackplates = protocol.BackplatePresets
+	allFins       = protocol.FinPresets
 )
 
 // Gas cylinder helpers
@@ -68,6 +69,7 @@ func mission1() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -86,6 +88,7 @@ func mission2() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -104,6 +107,7 @@ func mission3() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -122,6 +126,7 @@ func mission4() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -140,6 +145,7 @@ func mission5() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -160,6 +166,7 @@ func mission6() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -178,6 +185,7 @@ func mission7() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 		DefaultPlan:        protocol.DivePlan{},
 	}
 }
@@ -196,6 +204,7 @@ func mission8() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 	}
 }
 
@@ -213,6 +222,7 @@ func mission9() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 	}
 }
 
@@ -230,6 +240,7 @@ func mission10() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 	}
 }
 
@@ -247,6 +258,7 @@ func mission11() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 	}
 }
 
@@ -264,5 +276,6 @@ func mission12() *protocol.Scenario {
 		AvailableGear:      allGear,
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
+		AvailableFins:       allFins,
 	}
 }
