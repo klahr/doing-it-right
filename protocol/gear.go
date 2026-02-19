@@ -72,6 +72,7 @@ var WingPresets = []Wing{
 	// Wing-vests (no backplate)
 	{ID: "cressi_travelight", Label: "Cressi Travelight", CapacityL: 12, WeightKg: 2.2, BPW: false},
 	{ID: "cressi_aquawing", Label: "Cressi Aquawing Plus", CapacityL: 14, WeightKg: 2.8, BPW: false},
+	{ID: "cressi_air_travel", Label: "Cressi Air Travel", CapacityL: 9, WeightKg: 2.5, BPW: false},
 	// BPW wings
 	{ID: "halcyon_eclipse_20", Label: "Halcyon Eclipse 20", CapacityL: 9, WeightKg: 1.5, BPW: true},
 	{ID: "halcyon_eclipse_30", Label: "Halcyon Eclipse 30", CapacityL: 13, WeightKg: 1.8, BPW: true},
