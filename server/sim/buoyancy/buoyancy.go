@@ -9,11 +9,9 @@ import (
 // Physics constants (tunable for gameplay).
 const (
 	WaterDensity   = 1.025  // kg/L saltwater
-	DragK          = 1000.0 // drag coefficient (very high for gameplay — compensates for no lung control)
+	DragK          = 340.0 // drag coefficient (realistic for typical diver — ½ρCdA)
 	InflateRateLPS = 0.5    // max wing inflate rate (L/s)
 	DeflateRateLPS = 1.0    // max wing deflate rate (L/s)
-	MaxDescentMS   = 0.5    // hard clamp (30 m/min)
-	MaxAscentMS    = 0.5    // hard clamp (30 m/min); safe rate is 9 m/min
 	G              = 9.81   // m/s^2
 )
 
@@ -22,7 +20,7 @@ const (
 	DefaultWingCapL     = 25.0 // wing capacity in surface-equivalent liters
 	DefaultOverweightKg = 8.0  // diver weight minus body+tank displacement (before suit/wing)
 	DefaultSuitBuoyKg   = 6.15 // suit buoyancy at surface (6L * 1.025 kg/L)
-	DefaultSuitCompExp  = 0.30 // neoprene compression exponent
+	DefaultSuitCompExp  = 0.55 // neoprene compression exponent
 )
 
 // GearConfig holds the configurable gear parameters for a diver.
@@ -135,13 +133,6 @@ func (m *Model) Step(wingInput, depth, dt float64) (newDepth float64, gasConsume
 
 	// 5. Integrate
 	m.VelocityMS += accel * dt
-	if m.VelocityMS > MaxDescentMS {
-		m.VelocityMS = MaxDescentMS
-	}
-	if m.VelocityMS < -MaxAscentMS {
-		m.VelocityMS = -MaxAscentMS
-	}
-
 	newDepth = depth + m.VelocityMS*dt
 	if newDepth < 0 {
 		newDepth = 0
