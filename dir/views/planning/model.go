@@ -19,7 +19,6 @@ const (
 	FocusGear
 	FocusSlate
 	FocusGas
-	FocusTeam
 	focusCount
 )
 
@@ -41,21 +40,18 @@ type SendPlanMsg struct {
 	Plan protocol.DivePlan
 }
 
-type ToggleReadyMsg struct{}
-type LockPlanMsg struct{}
+type StartDiveMsg struct{}
 
 // Model is the planning phase view.
 type Model struct {
-	PlayerID string
-	IsHost   bool
 	Scenario *protocol.Scenario
 	Plan     protocol.DivePlan
-	Players  []protocol.PlayerInfo
 
 	focus         Focus
 	field         Field
 	gearCursor    int
 	availableGear []protocol.GearPreset
+	availableGas  []protocol.GasPreset
 	gasCursor     int
 	slateCursor   int
 	slateCol      int  // 0=type, 1=depth, 2=time, 3=gas
@@ -76,16 +72,9 @@ func New() Model {
 	}
 }
 
-// Init initializes the planning view with scenario and player data.
-func (m *Model) Init(playerID string, isHost bool, scenario *protocol.Scenario, players []protocol.PlayerInfo) {
-	m.PlayerID = playerID
-	m.IsHost = isHost
+// Init initializes the planning view with scenario data.
+func (m *Model) Init(scenario *protocol.Scenario) {
 	m.Scenario = scenario
-	// Reset ready state — server resets it when entering planning phase
-	for i := range players {
-		players[i].IsReady = false
-	}
-	m.Players = players
 
 	m.Plan = protocol.DivePlan{
 		GFLow:  30,
@@ -100,6 +89,21 @@ func (m *Model) Init(playerID string, isHost bool, scenario *protocol.Scenario, 
 		if len(scenario.AvailableGear) > 0 {
 			m.availableGear = scenario.AvailableGear
 		}
+		// Build available gas list from scenario cylinders
+		m.availableGas = nil
+		for _, c := range scenario.AvailableCylinders {
+			for _, p := range protocol.GasPresets {
+				if p.Label == c.GasMix.Label {
+					m.availableGas = append(m.availableGas, p)
+					break
+				}
+			}
+		}
+	}
+
+	// Default gas: all presets
+	if len(m.availableGas) == 0 {
+		m.availableGas = protocol.GasPresets
 	}
 
 	// Default gear
@@ -306,14 +310,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case "r":
-		return m, func() tea.Msg { return ToggleReadyMsg{} }
-
-	case "L":
-		if m.IsHost {
-			return m, func() tea.Msg { return LockPlanMsg{} }
-		}
-		return m, nil
+	case "D":
+		return m, func() tea.Msg { return StartDiveMsg{} }
 	}
 
 	return m, nil
@@ -326,9 +324,9 @@ func (m Model) adjustField(dir int) (Model, tea.Cmd) {
 
 	switch m.field {
 	case FieldMaxDepth:
-		m.Plan.MaxDepthM += float64(dir) * 5
-		if m.Plan.MaxDepthM < 5 {
-			m.Plan.MaxDepthM = 5
+		m.Plan.MaxDepthM += float64(dir)
+		if m.Plan.MaxDepthM < 1 {
+			m.Plan.MaxDepthM = 1
 		}
 		if m.Scenario != nil && m.Plan.MaxDepthM > m.Scenario.MaxDepthM {
 			m.Plan.MaxDepthM = m.Scenario.MaxDepthM
@@ -385,9 +383,9 @@ func (m Model) cycleGear(dir int) (Model, tea.Cmd) {
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
 }
 
-// findPresetIndex returns the GasPresets index matching a cylinder's label, or -1.
-func findPresetIndex(label string) int {
-	for i, p := range protocol.GasPresets {
+// findGasIndex returns the index of a gas label in the available gas list, or -1.
+func findGasIndex(gas []protocol.GasPreset, label string) int {
+	for i, p := range gas {
 		if p.Label == label {
 			return i
 		}
@@ -396,19 +394,22 @@ func findPresetIndex(label string) int {
 }
 
 func (m Model) addCylinder() (Model, tea.Cmd) {
-	// Find the first preset not already in the plan
+	// Find the first available gas not already in the plan
 	used := make(map[string]bool)
 	for _, c := range m.Plan.Cylinders {
 		used[c.GasMix.Label] = true
 	}
-	preset := protocol.GasPresets[0]
-	for _, p := range protocol.GasPresets {
+	found := false
+	for _, p := range m.availableGas {
 		if !used[p.Label] {
-			preset = p
+			m.Plan.Cylinders = append(m.Plan.Cylinders, protocol.MakeCylinder(p))
+			found = true
 			break
 		}
 	}
-	m.Plan.Cylinders = append(m.Plan.Cylinders, protocol.MakeCylinder(preset))
+	if !found {
+		return m, nil
+	}
 	m.gasCursor = len(m.Plan.Cylinders) - 1
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
@@ -438,10 +439,16 @@ func (m Model) cycleGas(dir int) (Model, tea.Cmd) {
 		m.gasCursor = len(m.Plan.Cylinders) - 1
 	}
 	cyl := &m.Plan.Cylinders[m.gasCursor]
-	idx := findPresetIndex(cyl.GasMix.Label)
-	n := len(protocol.GasPresets)
+	idx := findGasIndex(m.availableGas, cyl.GasMix.Label)
+	n := len(m.availableGas)
+	if n == 0 {
+		return m, nil
+	}
+	if idx < 0 {
+		idx = 0
+	}
 	idx = (idx + dir + n) % n
-	newCyl := protocol.MakeCylinder(protocol.GasPresets[idx])
+	newCyl := protocol.MakeCylinder(m.availableGas[idx])
 	// Preserve cylinder volume/pressure if user customized them
 	newCyl.VolumeLiters = cyl.VolumeLiters
 	newCyl.StartPressure = cyl.StartPressure
@@ -559,37 +566,6 @@ func (m Model) adjustSlateField(dir int) (Model, tea.Cmd) {
 	m = m.propagateGas()
 	plan := m.Plan
 	return m, func() tea.Msg { return SendPlanMsg{Plan: plan} }
-}
-
-// UpdatePlayer updates or adds a player in the roster.
-func (m *Model) UpdatePlayer(info protocol.PlayerInfo) {
-	for i, p := range m.Players {
-		if p.ID == info.ID {
-			m.Players[i] = info
-			return
-		}
-	}
-	m.Players = append(m.Players, info)
-}
-
-// RemovePlayer removes a player from the roster.
-func (m *Model) RemovePlayer(playerID string) {
-	for i, p := range m.Players {
-		if p.ID == playerID {
-			m.Players = append(m.Players[:i], m.Players[i+1:]...)
-			return
-		}
-	}
-}
-
-// SetReady updates a player's ready state.
-func (m *Model) SetReady(playerID string, ready bool) {
-	for i, p := range m.Players {
-		if p.ID == playerID {
-			m.Players[i].IsReady = ready
-			return
-		}
-	}
 }
 
 // SetPlan updates the displayed plan, clamping cursors to valid ranges.
@@ -839,38 +815,6 @@ func (m Model) viewSidebar(width int) string {
 	}
 	sb.WriteString("\n")
 
-	// Team readiness
-	sb.WriteString(components.TitleStyle.Render("Team") + "\n\n")
-
-	allReady := true
-	for _, p := range m.Players {
-		icon := "  "
-		if p.ID == m.PlayerID {
-			icon = lipgloss.NewStyle().Foreground(lipgloss.Color("86")).Render("> ")
-		}
-
-		name := p.DisplayName
-		if p.IsHost {
-			name += components.SubtleStyle.Render(" (host)")
-		}
-
-		ready := lipgloss.NewStyle().Foreground(lipgloss.Color("241")).Render("[ ]")
-		if p.IsReady {
-			ready = lipgloss.NewStyle().Foreground(lipgloss.Color("82")).Render("[*]")
-		} else {
-			allReady = false
-		}
-
-		status := ""
-		if !p.IsConnected {
-			status = components.ErrorStyle.Render(" disconnected")
-			allReady = false
-		}
-
-		sb.WriteString(fmt.Sprintf("  %s %s %s%s\n", ready, icon, name, status))
-	}
-	_ = allReady
-
 	if m.err != "" {
 		sb.WriteString("\n  " + components.ErrorStyle.Render(m.err))
 	}
@@ -895,23 +839,7 @@ func (m Model) viewControls() string {
 	case FocusGas:
 		parts = append(parts, "↑↓: select  ←→: cycle  a: add  x: remove")
 	}
-	parts = append(parts, "r: ready")
-
-	allReady := true
-	for _, p := range m.Players {
-		if p.IsConnected && !p.IsReady {
-			allReady = false
-			break
-		}
-	}
-
-	if m.IsHost {
-		if allReady {
-			parts = append(parts, components.ActiveStyle.Render("L: lock & start"))
-		} else {
-			parts = append(parts, components.SubtleStyle.Render("L: lock & start (all must be ready)"))
-		}
-	}
+	parts = append(parts, components.ActiveStyle.Render("D: dive"))
 
 	return "  " + strings.Join(parts, "  ")
 }

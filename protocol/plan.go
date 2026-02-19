@@ -101,13 +101,23 @@ func (p *DivePlan) DefaultSegments() []PlanSegment {
 	if bt < 0 {
 		bt = 20
 	}
-	return []PlanSegment{
+	segs := []PlanSegment{
 		{Type: SegDescend, DepthM: depth, DurMin: depth / 18.0, Gas: 0},
 		{Type: SegStop, DepthM: depth, DurMin: bt, Gas: 0},
-		{Type: SegAscend, DepthM: 5, DurMin: (depth - 5) / 9.0, Gas: 0},
-		{Type: SegStop, DepthM: 5, DurMin: 3, Gas: 0},
-		{Type: SegAscend, DepthM: 0, DurMin: 5.0 / 3.0, Gas: 0},
 	}
+	// Only include a safety stop when depth is meaningfully above 5m
+	if depth > 10 {
+		segs = append(segs,
+			PlanSegment{Type: SegAscend, DepthM: 5, DurMin: (depth - 5) / 9.0, Gas: 0},
+			PlanSegment{Type: SegStop, DepthM: 5, DurMin: 3, Gas: 0},
+			PlanSegment{Type: SegAscend, DepthM: 0, DurMin: 5.0 / 3.0, Gas: 0},
+		)
+	} else {
+		segs = append(segs,
+			PlanSegment{Type: SegAscend, DepthM: 0, DurMin: depth / 9.0, Gas: 0},
+		)
+	}
+	return segs
 }
 
 // BuildSegments fills p.Segments from the high-level plan fields and cylinder MODs.

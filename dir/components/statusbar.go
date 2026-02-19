@@ -9,18 +9,11 @@ var statusBarStyle = lipgloss.NewStyle().
 	Foreground(lipgloss.Color("252")).
 	Padding(0, 1)
 
-// StatusBar renders a bottom status bar with connection state, phase, and key hints.
-func StatusBar(connected bool, phase, keys string, width int) string {
-	connStr := "● Connected"
-	connStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("82"))
-	if !connected {
-		connStr = "○ Disconnected"
-		connStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
-	}
-
-	left := connStyle.Render(connStr)
+// StatusBar renders a bottom status bar with phase and key hints.
+func StatusBar(phase, keys string, width int) string {
+	left := ""
 	if phase != "" {
-		left += "  " + lipgloss.NewStyle().Foreground(lipgloss.Color("62")).Render(phase)
+		left = lipgloss.NewStyle().Foreground(lipgloss.Color("62")).Render(phase)
 	}
 	right := lipgloss.NewStyle().Foreground(lipgloss.Color("241")).Render(keys)
 

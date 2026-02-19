@@ -28,6 +28,7 @@ type MissionOption struct {
 	Name      string
 	DepthM    float64
 	Order     int
+	Rating    string // e.g. OW, AOW, Deep, Tech
 	Unlocked  bool
 	Done      bool
 	BestGrade string // best grade achieved (A–F), or "" if never completed
@@ -515,7 +516,7 @@ func (m Model) viewMissionList() string {
 
 	// Table header
 	header := components.SubtleStyle.Render(
-		fmt.Sprintf("   %-3s %-16s %5s  %s", "#", "NAME", "DEPTH", "GRADE"))
+		fmt.Sprintf("   %-3s %-16s %5s  %-7s %s", "#", "NAME", "DEPTH", "RATING", "GRADE"))
 
 	var sb strings.Builder
 	sb.WriteString(header + "\n")
@@ -546,18 +547,20 @@ func (m Model) viewMissionList() string {
 
 		name := mi.Name
 		depth := fmt.Sprintf("%3.0fm", mi.DepthM)
+		rating := mi.Rating
 		grade := ""
 
 		if !mi.Unlocked {
 			name = components.SubtleStyle.Render(mi.Name)
 			depth = components.SubtleStyle.Render(depth)
+			rating = components.SubtleStyle.Render(rating)
 			grade = components.SubtleStyle.Render("---")
 		} else if mi.Done && mi.BestGrade != "" {
 			grade = components.SuccessStyle.Render(" " + mi.BestGrade + " ")
 		}
 
-		line := fmt.Sprintf("%s%2d. %-16s %5s  %s",
-			cursor, mi.Order, name, depth, grade)
+		line := fmt.Sprintf("%s%2d. %-16s %5s  %-7s %s",
+			cursor, mi.Order, name, depth, rating, grade)
 		sb.WriteString(line + "\n")
 	}
 

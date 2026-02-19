@@ -61,14 +61,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Go directly to the phase the server reported
 		switch msg.phase {
 		case protocol.PhasePlanning:
-			players := []protocol.PlayerInfo{{
-				ID:          msg.playerID,
-				DisplayName: msg.displayName,
-				IsHost:      true,
-				IsReady:     false,
-				IsConnected: true,
-			}}
-			m.planning.Init(msg.playerID, true, msg.scenario, players)
+			m.planning.Init(msg.scenario)
 			m.planning.SetSize(m.width, gameViewHeight(m.height))
 			if msg.plan != nil {
 				m.planning.SetPlan(*msg.plan)
@@ -136,10 +129,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg := msg.(type) {
 		case planning.SendPlanMsg:
 			return m, m.sendCmd(protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{Plan: msg.Plan})
-		case planning.ToggleReadyMsg:
-			return m, m.sendToggleReady(m.planning.Players)
-		case planning.LockPlanMsg:
-			return m, m.sendCmd(protocol.TypeLockPlan, protocol.LockPlanMsg{})
+		case planning.StartDiveMsg:
+			return m, m.startDiveCmd()
 		}
 		return m, cmd
 
@@ -207,11 +198,6 @@ func (m *Model) startDivingView() {
 
 func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 	switch env.Type {
-	case protocol.TypeReadyState:
-		var msg protocol.ReadyStateMsg
-		json.Unmarshal(env.Payload, &msg)
-		m.planning.SetReady(msg.PlayerID, msg.Ready)
-
 	case protocol.TypePhaseChanged:
 		var msg protocol.PhaseChangedMsg
 		json.Unmarshal(env.Payload, &msg)
@@ -267,7 +253,7 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 		var msg protocol.StateSyncMsg
 		json.Unmarshal(env.Payload, &msg)
 		if msg.Scenario != nil {
-			m.planning.Init(m.playerID, true, msg.Scenario, msg.Players)
+			m.planning.Init(msg.Scenario)
 		}
 		if msg.Plan != nil {
 			m.planning.SetPlan(*msg.Plan)
@@ -296,15 +282,28 @@ func (m Model) handleServerMsg(env protocol.Envelope) (Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) sendToggleReady(players []protocol.PlayerInfo) tea.Cmd {
-	ready := true
-	for _, p := range players {
-		if p.ID == m.playerID {
-			ready = !p.IsReady
-			break
-		}
+// startDiveCmd sets ready then locks the plan, sequentially.
+func (m Model) startDiveCmd() tea.Cmd {
+	if m.game == nil || m.chanConn == nil {
+		return nil
 	}
-	return m.sendCmd(protocol.TypeSetReady, protocol.SetReadyMsg{Ready: ready})
+	g := m.game
+	ch := m.chanConn
+	return func() tea.Msg {
+		ctx := context.Background()
+		readyEnv, err := protocol.MakeEnvelope(protocol.TypeSetReady, protocol.SetReadyMsg{Ready: true})
+		if err != nil {
+			return nil
+		}
+		g.HandleMessage(ctx, ch, readyEnv)
+
+		lockEnv, err := protocol.MakeEnvelope(protocol.TypeLockPlan, protocol.LockPlanMsg{})
+		if err != nil {
+			return nil
+		}
+		g.HandleMessage(ctx, ch, lockEnv)
+		return nil
+	}
 }
 
 // sendCmd wraps a protocol message as a tea.Cmd that sends it to the game directly.

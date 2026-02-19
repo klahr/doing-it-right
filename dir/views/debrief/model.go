@@ -175,11 +175,11 @@ func (m Model) View() string {
 
 			if maxD > 0 {
 				nPoints := len(diver.DepthProfile)
-				blocks := []string{" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}
-				levels := 16 // two rows of 8 levels each
+				levels := 16
 
-				// Compute level per column (0=surface, 15=max depth)
-				colLevels := make([]int, profileWidth)
+				// Single row using ▀ with fg/bg colors for 16-level resolution.
+				// Upper half (fg) encodes levels 1-8, lower half (bg) encodes levels 9-16.
+				sb.WriteString("    Profile: ")
 				for col := 0; col < profileWidth; col++ {
 					idx := col * nPoints / profileWidth
 					if idx >= nPoints {
@@ -189,32 +189,26 @@ func (m Model) View() string {
 					if lv > levels {
 						lv = levels
 					}
-					colLevels[col] = lv
-				}
 
-				// Top row: levels 1-8
-				sb.WriteString("    Profile: ")
-				for col := 0; col < profileWidth; col++ {
-					lv := colLevels[col]
 					if lv <= 0 {
 						sb.WriteString(" ")
-					} else if lv <= 8 {
-						sb.WriteString(blocks[lv])
-					} else {
-						sb.WriteString(blocks[8])
+						continue
 					}
-				}
-				sb.WriteString(fmt.Sprintf(" 0m\n"))
 
-				// Bottom row: levels 9-16
-				sb.WriteString("             ")
-				for col := 0; col < profileWidth; col++ {
-					lv := colLevels[col]
-					if lv <= 8 {
-						sb.WriteString(" ")
-					} else {
-						sb.WriteString(blocks[lv-8])
+					top := lv
+					if top > 8 {
+						top = 8
 					}
+					bot := lv - 8
+					if bot < 0 {
+						bot = 0
+					}
+
+					s := lipgloss.NewStyle().Foreground(depthShade(top))
+					if bot > 0 {
+						s = s.Background(depthShade(bot))
+					}
+					sb.WriteString(s.Render("▀"))
 				}
 				sb.WriteString(fmt.Sprintf(" %.0fm\n", maxD))
 			}
@@ -233,3 +227,18 @@ func (m Model) View() string {
 }
 
 func (m *Model) SetSize(w, h int) { m.width = w; m.height = h }
+
+// depthShade maps a level (1-8) to a blue color for the depth profile.
+func depthShade(level int) lipgloss.Color {
+	shades := [8]string{
+		"#003366",
+		"#004488",
+		"#0055aa",
+		"#0066cc",
+		"#0077ee",
+		"#0088ff",
+		"#1199ff",
+		"#33bbff",
+	}
+	return lipgloss.Color(shades[level-1])
+}

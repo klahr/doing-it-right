@@ -15,7 +15,7 @@ func (m Model) View() string {
 	switch m.view {
 	case ViewPlanning:
 		phase = "PLANNING"
-		keys = "tab: section  ←→: adjust  r: ready  ctrl+c: quit"
+		keys = "tab: section  ←→: adjust  D: dive  ctrl+c: quit"
 	case ViewDiving:
 		phase = "DIVING"
 		keys = "k/j: inflate/deflate  0: stop  g: gas  !: abort  ctrl+c: quit"
@@ -24,7 +24,7 @@ func (m Model) View() string {
 		keys = "c/enter: continue  q: quit"
 	}
 
-	statusBar := components.StatusBar(m.connected, phase, keys, m.width)
+	statusBar := components.StatusBar(phase, keys, m.width)
 
 	var content string
 	switch m.view {

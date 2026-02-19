@@ -374,7 +374,7 @@ func (m Model) viewMain(s *protocol.DiverStateView, w, h int) string {
 	sb.WriteString("\n")
 
 	// Cylinders
-	sb.WriteString("  " + components.TitleStyle.Render("GAS") + "\n")
+	sb.WriteString(components.TitleStyle.Render("GAS") + "\n")
 	for i, cyl := range s.Cylinders {
 		pct := 0.0
 		if cyl.StartPressure > 0 {

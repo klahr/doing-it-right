@@ -34,23 +34,24 @@ type missionMeta struct {
 	Name   string
 	DepthM float64
 	Order  int
+	Rating string
 }
 
 // clientMissions returns the static mission list matching the server's 12 missions.
 func clientMissions() []missionMeta {
 	return []missionMeta{
-		{"dive_6m", "First Breath", 6, 1},
-		{"dive_12m", "The Shallows", 12, 2},
-		{"dive_18m", "Reef Cruise", 18, 3},
-		{"dive_24m", "The Wall", 24, 4},
-		{"dive_30m", "Deep Air", 30, 5},
-		{"dive_36m", "Narcosis", 36, 6},
-		{"dive_42m", "First Nitrox", 42, 7},
-		{"dive_50m", "Deco Obligation", 50, 8},
-		{"dive_60m", "Trimix Intro", 60, 9},
-		{"dive_72m", "Deep Trimix", 72, 10},
-		{"dive_85m", "Heavy Deco", 85, 11},
-		{"dive_100m", "The Hundred", 100, 12},
+		{"dive_6m", "First Breath", 6, 1, "OW"},
+		{"dive_12m", "The Shallows", 12, 2, "OW"},
+		{"dive_18m", "Reef Cruise", 18, 3, "OW"},
+		{"dive_24m", "The Wall", 24, 4, "AOW"},
+		{"dive_30m", "Deep Air", 30, 5, "AOW"},
+		{"dive_36m", "Narcosis", 36, 6, "Deep"},
+		{"dive_42m", "First Nitrox", 30, 7, "AOW"},
+		{"dive_50m", "Deco Obligation", 50, 8, "Tech"},
+		{"dive_60m", "Trimix Intro", 60, 9, "Tech"},
+		{"dive_72m", "Deep Trimix", 72, 10, "Tech"},
+		{"dive_85m", "Heavy Deco", 85, 11, "Tech"},
+		{"dive_100m", "The Hundred", 100, 12, "Tech"},
 	}
 }
 
@@ -121,6 +122,7 @@ func buildMissionOptions(sd save.SaveData) []connect.MissionOption {
 			Name:      m.Name,
 			DepthM:    m.DepthM,
 			Order:     m.Order,
+			Rating:    m.Rating,
 			Unlocked:  unlocked,
 			Done:      sd.IsCompleted(m.ID),
 			BestGrade: sd.BestGrade(m.ID),

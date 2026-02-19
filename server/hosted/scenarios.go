@@ -151,14 +151,14 @@ func mission6() *protocol.Scenario {
 func mission7() *protocol.Scenario {
 	return &protocol.Scenario{
 		ID: "dive_42m", Name: "First Nitrox", Order: 7,
-		Description:  "42m descent. Switch to EAN32 on ascent for faster off-gassing.",
-		Briefing:     "Gas switching unlocked. Use nitrox for deco to speed up your ascent.",
-		TargetDepthM: 42, MaxDepthM: 46,
+		Description:  "30m on nitrox. Longer NDL and faster off-gassing than air.",
+		Briefing:     "EAN32 gives you more bottom time and shorter surface intervals than air at the same depth.",
+		TargetDepthM: 30, MaxDepthM: 33,
 		BottomType: "wall", VisibilityM: 8, CurrentKnots: 0.3,
 		TempProfile: []protocol.TemperatureProfile{
-			{DepthM: 0, TemperatureC: 23}, {DepthM: 46, TemperatureC: 17},
+			{DepthM: 0, TemperatureC: 23}, {DepthM: 33, TemperatureC: 18},
 		},
-		AvailableCylinders: []protocol.CylinderState{cylActive("Air"), cyl("EAN32")},
+		AvailableCylinders: []protocol.CylinderState{cylActive("EAN32")},
 		AvailableGear:      []protocol.GearPreset{gearRecWet, gearRecDry, gearTechWet, gearTechDry},
 	}
 }
