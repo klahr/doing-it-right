@@ -57,7 +57,7 @@ func cylActive(label string) protocol.CylinderState {
 
 func mission1() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_6m", Name: "First Breath", Order: 1,
+		ID: "dive_6m", Name: "First Breath", Order: 1, Rating: "OW",
 		Description:  "Your first dive. Descend to 6m and come back up.",
 		Briefing:     "Learn to inflate and deflate your wing to control buoyancy.",
 		TargetDepthM: 6, MaxDepthM: 10,
@@ -70,13 +70,12 @@ func mission1() *protocol.Scenario {
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
 		AvailableFins:       allFins,
-		DefaultPlan:        protocol.DivePlan{},
 	}
 }
 
 func mission2() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_12m", Name: "The Shallows", Order: 2,
+		ID: "dive_12m", Name: "The Shallows", Order: 2, Rating: "OW",
 		Description:  "Explore 12m depth. Feel the pressure squeezing your suit.",
 		Briefing:     "Depth compresses your suit, making you less buoyant. Adjust your wing.",
 		TargetDepthM: 12, MaxDepthM: 15,
@@ -89,13 +88,12 @@ func mission2() *protocol.Scenario {
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
 		AvailableFins:       allFins,
-		DefaultPlan:        protocol.DivePlan{},
 	}
 }
 
 func mission3() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_18m", Name: "Reef Cruise", Order: 3,
+		ID: "dive_18m", Name: "Reef Cruise", Order: 3, Rating: "OW",
 		Description:  "Cruise the reef at 18m. Watch your no-deco limit.",
 		Briefing:     "Your NDL counts down at depth. Surface before it reaches zero.",
 		TargetDepthM: 18, MaxDepthM: 22,
@@ -108,13 +106,12 @@ func mission3() *protocol.Scenario {
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
 		AvailableFins:       allFins,
-		DefaultPlan:        protocol.DivePlan{},
 	}
 }
 
 func mission4() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_24m", Name: "The Wall", Order: 4,
+		ID: "dive_24m", Name: "The Wall", Order: 4, Rating: "AOW",
 		Description:  "Descend the wall to 24m. Manage your NDL carefully.",
 		Briefing:     "NDL gets much shorter at depth. Plan your bottom time.",
 		TargetDepthM: 24, MaxDepthM: 28,
@@ -127,13 +124,12 @@ func mission4() *protocol.Scenario {
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
 		AvailableFins:       allFins,
-		DefaultPlan:        protocol.DivePlan{},
 	}
 }
 
 func mission5() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_30m", Name: "Deep Air", Order: 5,
+		ID: "dive_30m", Name: "Deep Air", Order: 5, Rating: "AOW",
 		Description:  "30m on air. Do a safety stop on the way up.",
 		Briefing:     "At 30m you're burning gas fast. Don't skip your safety stop.",
 		TargetDepthM: 30, MaxDepthM: 35,
@@ -146,7 +142,6 @@ func mission5() *protocol.Scenario {
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
 		AvailableFins:       allFins,
-		DefaultPlan:        protocol.DivePlan{},
 	}
 }
 
@@ -154,7 +149,7 @@ func mission6() *protocol.Scenario {
 	air24 := cylActive("Air")
 	air24.VolumeLiters = 24.0
 	return &protocol.Scenario{
-		ID: "dive_36m", Name: "Narcosis", Order: 6,
+		ID: "dive_36m", Name: "Narcosis", Order: 6, Rating: "Deep",
 		Description:  "36m on air. Narcosis is real. Watch your END.",
 		Briefing:     "Nitrogen narcosis impairs judgment at depth. Carry enough gas.",
 		TargetDepthM: 36, MaxDepthM: 40,
@@ -167,13 +162,12 @@ func mission6() *protocol.Scenario {
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
 		AvailableFins:       allFins,
-		DefaultPlan:        protocol.DivePlan{},
 	}
 }
 
 func mission7() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_42m", Name: "First Nitrox", Order: 7,
+		ID: "dive_42m", Name: "First Nitrox", Order: 7, Rating: "AOW",
 		Description:  "30m on nitrox. Longer NDL and faster off-gassing than air.",
 		Briefing:     "EAN32 gives you more bottom time and shorter surface intervals than air at the same depth.",
 		TargetDepthM: 30, MaxDepthM: 33,
@@ -186,13 +180,12 @@ func mission7() *protocol.Scenario {
 		AvailableWings:     allWings,
 		AvailableBackplates: allBackplates,
 		AvailableFins:       allFins,
-		DefaultPlan:        protocol.DivePlan{},
 	}
 }
 
 func mission8() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_50m", Name: "Deco Obligation", Order: 8,
+		ID: "dive_50m", Name: "Deco Obligation", Order: 8, Rating: "Tech",
 		Description:  "50m. Mandatory deco stops. EAN50 deco gas available.",
 		Briefing:     "You will have deco obligation. Do not ascend above your ceiling.",
 		TargetDepthM: 50, MaxDepthM: 55,
@@ -210,7 +203,7 @@ func mission8() *protocol.Scenario {
 
 func mission9() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_60m", Name: "Trimix Intro", Order: 9,
+		ID: "dive_60m", Name: "Trimix Intro", Order: 9, Rating: "Tech",
 		Description:  "60m. Air is too narcotic here. Switch to trimix.",
 		Briefing:     "Trimix replaces nitrogen with helium to reduce narcosis at depth.",
 		TargetDepthM: 60, MaxDepthM: 65,
@@ -228,7 +221,7 @@ func mission9() *protocol.Scenario {
 
 func mission10() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_72m", Name: "Deep Trimix", Order: 10,
+		ID: "dive_72m", Name: "Deep Trimix", Order: 10, Rating: "Tech",
 		Description:  "72m. Deeper trimix for the cold, dark depths.",
 		Briefing:     "Tx18/45 gives you a clear head at extreme depth.",
 		TargetDepthM: 72, MaxDepthM: 78,
@@ -246,7 +239,7 @@ func mission10() *protocol.Scenario {
 
 func mission11() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_85m", Name: "Heavy Deco", Order: 11,
+		ID: "dive_85m", Name: "Heavy Deco", Order: 11, Rating: "Tech",
 		Description:  "85m. Long deco obligation. Pure O2 at 6m.",
 		Briefing:     "O2 deco unlocked. Switch to pure oxygen at 6m for fastest off-gassing.",
 		TargetDepthM: 85, MaxDepthM: 90,
@@ -264,7 +257,7 @@ func mission11() *protocol.Scenario {
 
 func mission12() *protocol.Scenario {
 	return &protocol.Scenario{
-		ID: "dive_100m", Name: "The Hundred", Order: 12,
+		ID: "dive_100m", Name: "The Hundred", Order: 12, Rating: "Tech",
 		Description:  "100m. The ultimate depth. Full gas library at your disposal.",
 		Briefing:     "You have every gas available. Plan meticulously. Surface alive to win.",
 		TargetDepthM: 100, MaxDepthM: 105,

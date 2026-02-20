@@ -8,9 +8,6 @@ func PPO2(fo2, depthM float64) float64 {
 // MaxPPO2Bottom is the max PPO2 for bottom phase.
 const MaxPPO2Bottom = 1.4
 
-// MaxPPO2Deco is the max PPO2 for deco stops.
-const MaxPPO2Deco = 1.6
-
 // PPO2Level classifies a PPO2 value.
 type PPO2Level int
 
@@ -31,26 +28,3 @@ func ClassifyPPO2(ppo2, maxPPO2 float64) PPO2Level {
 	return PPO2OK
 }
 
-// MOD returns the maximum operating depth for a gas at the given max PPO2.
-func MOD(fo2, maxPPO2 float64) float64 {
-	if fo2 <= 0 {
-		return 0
-	}
-	return (maxPPO2/fo2 - 1.0) * 10.0
-}
-
-// BestMix returns the optimal FO2 for a given depth and max PPO2.
-func BestMix(depthM, maxPPO2 float64) float64 {
-	pamb := Pamb(depthM)
-	if pamb <= 0 {
-		return 0.21
-	}
-	fo2 := maxPPO2 / pamb
-	if fo2 > 1.0 {
-		fo2 = 1.0
-	}
-	if fo2 < 0.21 {
-		fo2 = 0.21
-	}
-	return fo2
-}

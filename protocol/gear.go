@@ -85,16 +85,6 @@ var WingPresets = []Wing{
 	{ID: "halcyon_evolve_60", Label: "Halcyon Evolve 60", CapacityL: 27, WeightKg: 3.2, BPW: true},
 }
 
-// FindWing returns the wing with the given ID, or an empty Wing if not found.
-func FindWing(id string) Wing {
-	for _, w := range WingPresets {
-		if w.ID == id {
-			return w
-		}
-	}
-	return Wing{}
-}
-
 // Backplate describes a backplate for a BPW system.
 type Backplate struct {
 	ID          string  `json:"id"`
@@ -108,16 +98,6 @@ type Backplate struct {
 var BackplatePresets = []Backplate{
 	{ID: "steel", Label: "Steel Backplate", WeightKg: 2.7, InWaterKg: 2.4, ThicknessMM: 3},
 	{ID: "aluminum", Label: "Aluminum Backplate", WeightKg: 0.7, InWaterKg: 0.1, ThicknessMM: 3},
-}
-
-// FindBackplate returns the backplate with the given ID, or an empty Backplate if not found.
-func FindBackplate(id string) Backplate {
-	for _, b := range BackplatePresets {
-		if b.ID == id {
-			return b
-		}
-	}
-	return Backplate{}
 }
 
 // Fin describes a pair of diving fins with real-world specs.
@@ -140,12 +120,3 @@ var FinPresets = []Fin{
 	{ID: "scubapro_jet_fin", Label: "ScubaPro Jet Fin", WeightKg: 3.1},
 }
 
-// FindFin returns the fin with the given ID, or an empty Fin if not found.
-func FindFin(id string) Fin {
-	for _, f := range FinPresets {
-		if f.ID == id {
-			return f
-		}
-	}
-	return Fin{}
-}

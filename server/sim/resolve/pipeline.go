@@ -16,9 +16,7 @@ type TurnContext struct {
 
 // DiverTurnResult holds one diver's results from a turn resolution.
 type DiverTurnResult struct {
-	Events    []protocol.Event
-	Narration string
-	Warnings  []string
+	Events []protocol.Event
 }
 
 // ResolveTurn runs the 6-step resolution pipeline.
@@ -35,8 +33,7 @@ func ResolveTurn(ctx *TurnContext, divers []DiverData) []DiverTurnResult {
 		}
 
 		// Step 1: Validate
-		action, warnings := ValidateAction(action, d)
-		results[i].Warnings = warnings
+		action = ValidateAction(action, d)
 
 		// Step 2: Movement
 		lungInput := ctx.LungInputs[d.PlayerID]
@@ -53,9 +50,6 @@ func ResolveTurn(ctx *TurnContext, divers []DiverData) []DiverTurnResult {
 		// Step 5: Physiology
 		physEvents := ApplyPhysiology(action, d, ctx)
 		results[i].Events = append(results[i].Events, physEvents...)
-
-		// Step 6: Summary
-		results[i].Narration = BuildNarration(action, d, results[i].Events)
 	}
 
 	return results

@@ -10,8 +10,8 @@ func END(depthM, fN2 float64) float64 {
 	return end
 }
 
-// NarcosisSeverity returns the narcosis severity (0–3) from END.
-func NarcosisSeverity(endM float64) int {
+// narcosisSeverity returns the narcosis severity (0–3) from END.
+func narcosisSeverity(endM float64) int {
 	switch {
 	case endM >= 50:
 		return 3 // severe
@@ -27,5 +27,5 @@ func NarcosisSeverity(endM float64) int {
 // UpdateNarcosis updates the diver's narcosis state.
 func (s *State) UpdateNarcosis(depthM, fN2 float64) {
 	endM := END(depthM, fN2)
-	s.NarcosisSev = NarcosisSeverity(endM)
+	s.NarcosisSev = narcosisSeverity(endM)
 }

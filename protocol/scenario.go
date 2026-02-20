@@ -14,6 +14,7 @@ type Scenario struct {
 	MaxDepthM        float64              `json:"max_depth_m"`
 	TargetDepthM     float64              `json:"target_depth_m"`
 	Order            int                  `json:"order"`
+	Rating           string               `json:"rating,omitempty"` // certification level (OW, AOW, Deep, Tech)
 	Briefing         string               `json:"briefing,omitempty"`
 	BottomType       string               `json:"bottom_type"`
 	VisibilityM      float64              `json:"visibility_m"`
@@ -24,5 +25,4 @@ type Scenario struct {
 	AvailableWings     []Wing             `json:"available_wings,omitempty"`
 	AvailableBackplates []Backplate       `json:"available_backplates,omitempty"`
 	AvailableFins       []Fin            `json:"available_fins,omitempty"`
-	DefaultPlan      DivePlan             `json:"default_plan"`
 }

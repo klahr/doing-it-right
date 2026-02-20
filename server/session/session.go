@@ -18,7 +18,6 @@ type Session struct {
 	Plan     *protocol.DivePlan
 	Scenario *protocol.Scenario
 	TimeScale int // simulation speed multiplier (1 = normal)
-	Tick      int
 
 	log *slog.Logger
 }
@@ -132,7 +131,6 @@ func (s *Session) StateSync() protocol.StateSyncMsg {
 	msg := protocol.StateSyncMsg{
 		Phase:   s.Phase,
 		Players: []protocol.PlayerInfo{s.Player.Info()},
-		Tick:    s.Tick,
 	}
 	if s.Plan != nil {
 		plan := *s.Plan

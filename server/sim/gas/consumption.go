@@ -1,8 +1,5 @@
 package gas
 
-// DefaultSAC is the default surface air consumption rate in liters per minute.
-const DefaultSAC = 15.0
-
 // Pamb returns the ambient pressure in bar at the given depth.
 func Pamb(depthM float64) float64 {
 	return depthM/10.0 + 1.0

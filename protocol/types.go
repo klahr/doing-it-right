@@ -84,7 +84,5 @@ type PlayerInfo struct {
 	DisplayName   string  `json:"display_name"`
 	DiverWeightKg float64 `json:"diver_weight_kg"` // body mass (kg)
 	SACRate       float64 `json:"sac_rate"`         // surface air consumption (L/min)
-	IsHost        bool    `json:"is_host"`
 	IsReady       bool    `json:"is_ready"`
-	IsConnected   bool    `json:"is_connected"`
 }

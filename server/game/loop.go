@@ -48,24 +48,6 @@ func (h *Handler) HandleMessage(ctx context.Context, sess *session.Session, conn
 	}
 }
 
-func (h *Handler) handleChat(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
-	msg, err := transport.ParsePayload[protocol.ChatMsg](env)
-	if err != nil {
-		return sendError(ctx, conn, "invalid_payload", err.Error())
-	}
-	sess.Broadcast(ctx, protocol.TypeServerChat, protocol.ServerChatMsg{
-		PlayerID:    sess.Player.ID,
-		DisplayName: sess.Player.DisplayName,
-		Text:        msg.Text,
-	})
-	return nil
-}
-
-// sendMsg sends a typed message to a single connection.
-func sendMsg(ctx context.Context, conn transport.Sender, msgType string, payload any) error {
-	return conn.WriteMessage(ctx, msgType, payload)
-}
-
 // sendError sends an error message to a single connection.
 func sendError(ctx context.Context, conn transport.Sender, code, message string) error {
 	return conn.WriteError(ctx, code, message)

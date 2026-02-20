@@ -17,8 +17,8 @@ func NewState() *State {
 	}
 }
 
-// StressDecayRate is the fraction of stress that decays per turn.
-const StressDecayRate = 0.02
+// stressDecayRate is the fraction of stress that decays per turn.
+const stressDecayRate = 0.02
 
 // AddStress adds stress and clamps to [0, 100].
 func (s *State) AddStress(amount float64) {
@@ -30,7 +30,7 @@ func (s *State) AddStress(amount float64) {
 
 // DecayStress reduces stress by the decay rate per turn.
 func (s *State) DecayStress() {
-	s.StressPct -= StressDecayRate * 100
+	s.StressPct -= stressDecayRate * 100
 	if s.StressPct < 0 {
 		s.StressPct = 0
 	}

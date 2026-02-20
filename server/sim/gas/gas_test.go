@@ -41,20 +41,6 @@ func TestPPO2(t *testing.T) {
 	}
 }
 
-func TestMOD(t *testing.T) {
-	// EAN32 at 1.4 PPO2: MOD = (1.4/0.32 - 1) × 10 = 33.75m
-	got := MOD(0.32, 1.4)
-	if !approxEq(got, 33.75, 0.1) {
-		t.Errorf("MOD(0.32, 1.4) = %.1f, want 33.75", got)
-	}
-
-	// Air at 1.4 PPO2: MOD = (1.4/0.21 - 1) × 10 = 56.67m
-	got = MOD(0.21, 1.4)
-	if !approxEq(got, 56.67, 0.1) {
-		t.Errorf("MOD(0.21, 1.4) = %.1f, want 56.67", got)
-	}
-}
-
 func TestConsumptionBar(t *testing.T) {
 	// SAC 15 L/min, 30m depth, 1 min, workload 1.0, no stress/cold, 11.1L cyl
 	// gas_used = (15 × 4.0 × 1.0 × 1.0 × 1.0 × 1.0) / 11.1 = 5.41 bar
@@ -66,7 +52,7 @@ func TestConsumptionBar(t *testing.T) {
 
 func TestCylinderConsume(t *testing.T) {
 	cyl := Cylinder{
-		Mix:           AirMix(),
+		Mix:           Mix{Label: "Air", FO2: 0.21, FHe: 0, FN2: 0.79, MOD: 56.7},
 		VolumeLiters:  11.1,
 		StartPressure: 207,
 		Pressure:      207,
@@ -91,10 +77,3 @@ func TestCylinderConsume(t *testing.T) {
 	}
 }
 
-func TestBestMix(t *testing.T) {
-	// At 30m with 1.4 PPO2: best FO2 = 1.4 / 4.0 = 0.35
-	got := BestMix(30, 1.4)
-	if !approxEq(got, 0.35, 0.01) {
-		t.Errorf("BestMix(30, 1.4) = %.2f, want 0.35", got)
-	}
-}

@@ -3,7 +3,6 @@ package sim
 import (
 	"fmt"
 	"math"
-	"strings"
 	"sync"
 
 	"git.sr.ht/~klahr/doing-it-right/protocol"
@@ -212,10 +211,9 @@ func (e *Engine) QueueCommand(playerID string, action protocol.Action) {
 	e.commands[playerID] = append(e.commands[playerID], action)
 }
 
-// StepResult holds per-tick events and narration (without the expensive view).
+// StepResult holds per-tick events (without the expensive view).
 type StepResult struct {
-	Events    []protocol.TickDiverEvents
-	Narration string
+	Events []protocol.TickDiverEvents
 }
 
 // Step processes one tick of simulation without computing client views.
@@ -287,7 +285,6 @@ func (e *Engine) Step() StepResult {
 	turnResults := resolve.ResolveTurn(ctx, diverData)
 
 	// Copy results back to engine state
-	var narrations []string
 	var tickEvents []protocol.TickDiverEvents
 
 	for i, d := range e.Divers {
@@ -384,14 +381,10 @@ func (e *Engine) Step() StepResult {
 				Events:   turnResults[i].Events,
 			})
 		}
-		if turnResults[i].Narration != "" {
-			narrations = append(narrations, turnResults[i].Narration)
-		}
 	}
 
 	return StepResult{
-		Events:    tickEvents,
-		Narration: strings.Join(narrations, " "),
+		Events: tickEvents,
 	}
 }
 
@@ -399,10 +392,9 @@ func (e *Engine) Step() StepResult {
 func (e *Engine) ResolveTick() protocol.TickMsg {
 	result := e.Step()
 	return protocol.TickMsg{
-		Tick:      e.Tick,
-		Divers:    e.AllDiverViews(),
-		Events:    result.Events,
-		Narration: result.Narration,
+		Tick:   e.Tick,
+		Divers: e.AllDiverViews(),
+		Events: result.Events,
 	}
 }
 

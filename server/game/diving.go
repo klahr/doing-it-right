@@ -98,9 +98,6 @@ func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, conn 
 	case protocol.TypeCommand:
 		return h.handleCommand(ctx, sess, conn, env)
 
-	case protocol.TypeChat:
-		return h.handleChat(ctx, sess, conn, env)
-
 	case protocol.TypeRequestState:
 		state := sess.StateSync()
 		if ds := h.getDiveState(); ds != nil {
@@ -109,7 +106,7 @@ func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, conn 
 			state.Tick = ds.engine.Tick
 			ds.mu.Unlock()
 		}
-		return sendMsg(ctx, conn, protocol.TypeStateSync, state)
+		return conn.WriteMessage(ctx, protocol.TypeStateSync, state)
 
 	default:
 		return sendError(ctx, conn, "invalid_message", "not valid in diving phase")

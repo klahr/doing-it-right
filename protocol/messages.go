@@ -41,10 +41,6 @@ type CommandMsg struct {
 
 type LockPlanMsg struct{}
 
-type ChatMsg struct {
-	Text string `json:"text"`
-}
-
 type RequestStateMsg struct{}
 
 // --- Server → Client messages ---
@@ -55,7 +51,6 @@ type ConnectedMsg struct {
 	Plan     *DivePlan        `json:"plan,omitempty"`
 	Scenario *Scenario        `json:"scenario,omitempty"`
 	Divers   []DiverStateView `json:"divers,omitempty"`
-	Tick     int              `json:"tick,omitempty"`
 }
 
 type PhaseChangedMsg struct {
@@ -89,10 +84,9 @@ type TickDiverEvents struct {
 }
 
 type TickMsg struct {
-	Tick      int               `json:"tick"`
-	Divers    []DiverStateView  `json:"divers"`
-	Events    []TickDiverEvents `json:"events,omitempty"`
-	Narration string            `json:"narration,omitempty"`
+	Tick   int               `json:"tick"`
+	Divers []DiverStateView  `json:"divers"`
+	Events []TickDiverEvents `json:"events,omitempty"`
 }
 
 type DiveCompleteMsg struct {
@@ -140,12 +134,6 @@ type ErrorMsg struct {
 	Message string `json:"message"`
 }
 
-type ServerChatMsg struct {
-	PlayerID    string `json:"player_id"`
-	DisplayName string `json:"display_name"`
-	Text        string `json:"text"`
-}
-
 // Message type constants for the envelope Type field.
 const (
 	// Client → Server
@@ -156,7 +144,6 @@ const (
 	TypeSetLung      = "set_lung"
 	TypeCommand      = "command"
 	TypeLockPlan     = "lock_plan"
-	TypeChat         = "chat"
 	TypeRequestState = "request_state"
 
 	// Server → Client
@@ -170,7 +157,6 @@ const (
 	TypeMissionComplete = "mission_complete"
 	TypeDebrief         = "debrief"
 	TypeError           = "error"
-	TypeServerChat      = "server_chat"
 )
 
 // MakeEnvelope creates an Envelope with the given type and payload.

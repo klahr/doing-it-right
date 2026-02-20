@@ -18,8 +18,6 @@ func (p *Player) Info() protocol.PlayerInfo {
 		DisplayName:   p.DisplayName,
 		DiverWeightKg: p.DiverWeightKg,
 		SACRate:       p.SACRate,
-		IsHost:        true,
 		IsReady:       p.IsReady,
-		IsConnected:   true,
 	}
 }

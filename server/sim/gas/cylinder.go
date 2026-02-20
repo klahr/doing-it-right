@@ -11,11 +11,6 @@ type Mix struct {
 	MOD   float64
 }
 
-// AirMix returns standard air.
-func AirMix() Mix {
-	return Mix{Label: "Air", FO2: 0.21, FHe: 0, FN2: 0.79, MOD: 56.7}
-}
-
 // Cylinder represents a gas cylinder with current pressure.
 type Cylinder struct {
 	Mix           Mix
@@ -23,11 +18,6 @@ type Cylinder struct {
 	StartPressure float64 // bar
 	Pressure      float64 // bar, current
 	IsActive      bool
-}
-
-// RemainingLiters returns the remaining gas in liters at surface pressure.
-func (c *Cylinder) RemainingLiters() float64 {
-	return c.Pressure * c.VolumeLiters
 }
 
 // Consume reduces cylinder pressure by the given amount in bar.

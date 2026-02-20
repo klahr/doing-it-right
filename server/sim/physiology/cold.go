@@ -1,7 +1,7 @@
 package physiology
 
-// ColdRate returns the cold exposure increase per minute based on water temperature.
-func ColdRate(tempC float64) float64 {
+// coldRate returns the cold exposure increase per minute based on water temperature.
+func coldRate(tempC float64) float64 {
 	switch {
 	case tempC >= 25:
 		return 0.0
@@ -24,7 +24,7 @@ func (s *State) ColdMultiplier() float64 {
 
 // UpdateCold accumulates cold exposure.
 func (s *State) UpdateCold(tempC, timeMin float64) {
-	rate := ColdRate(tempC)
+	rate := coldRate(tempC)
 	s.ColdPct += rate * timeMin
 	if s.ColdPct > 100 {
 		s.ColdPct = 100

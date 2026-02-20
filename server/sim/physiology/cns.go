@@ -23,8 +23,8 @@ var cnsTable = []cnsEntry{
 	{1.60, 45},
 }
 
-// CNSRate returns the CNS% accumulated per minute at the given PPO2.
-func CNSRate(ppo2 float64) float64 {
+// cnsRate returns the CNS% accumulated per minute at the given PPO2.
+func cnsRate(ppo2 float64) float64 {
 	if ppo2 <= 0.50 {
 		return 0
 	}
@@ -57,6 +57,6 @@ func CNSRate(ppo2 float64) float64 {
 
 // UpdateCNS accumulates CNS for the given time at the given PPO2.
 func (s *State) UpdateCNS(ppo2, timeMin float64) {
-	rate := CNSRate(ppo2)
+	rate := cnsRate(ppo2)
 	s.CNSPct += rate * timeMin
 }

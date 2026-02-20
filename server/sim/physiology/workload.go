@@ -6,9 +6,9 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 )
 
-// ActionWorkload returns the workload multiplier for a given action.
+// actionWorkload returns the workload multiplier for a given action.
 // For SET_RATE (wing input), actively adjusting the wing adds minor workload.
-func ActionWorkload(action protocol.Action) float64 {
+func actionWorkload(action protocol.Action) float64 {
 	switch action.Type {
 	case protocol.ActionHold:
 		return 1.0
@@ -33,7 +33,7 @@ func ActionWorkload(action protocol.Action) float64 {
 
 // UpdateWorkload sets the workload from the action plus environmental modifiers.
 func (s *State) UpdateWorkload(action protocol.Action, currentKnots float64) {
-	base := ActionWorkload(action)
+	base := actionWorkload(action)
 	// Current adds to workload
 	envMod := currentKnots * 0.2
 	s.Workload = base + envMod

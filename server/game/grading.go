@@ -71,7 +71,7 @@ func ComputeGrade(in GradeInput) string {
 
 	// Gas efficiency: ratio of actual vs ideal consumption
 	if in.RunTimeMin > 0 && in.AvgDepthM >= 0 {
-		idealGas := gas.DefaultSAC * gas.Pamb(in.AvgDepthM) * in.RunTimeMin
+		idealGas := protocol.DefaultSACRate * gas.Pamb(in.AvgDepthM) * in.RunTimeMin
 		if idealGas > 0 {
 			ratio := in.GasConsumedL / idealGas
 			if ratio > 2.0 {
