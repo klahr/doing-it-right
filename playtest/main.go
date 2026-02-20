@@ -10,11 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
-
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 	"git.sr.ht/~klahr/doing-it-right/server/hosted"
+	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
 // Proportional control constants (tuned to match engine_playtest_test.go)
@@ -31,42 +29,21 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	addr := "ws://localhost:9876/ws"
-	if envAddr := os.Getenv("ADDR"); envAddr != "" {
-		addr = "ws://" + envAddr + "/ws"
-	} else {
-		log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-		srv, err := hosted.Start(log)
-		if err != nil {
-			die("start server", err)
-		}
-		defer srv.Stop()
-		addr = "ws://" + srv.Addr + "/ws"
-	}
-	fmt.Printf("Connecting to %s\n\n", addr)
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	g := hosted.NewGame(log)
+	ch := transport.NewChanConn(256)
 
 	fmt.Println("=== Solo Dive Mission ===")
 	fmt.Println()
 
 	// --- Connect ---
-	ws, _, err := websocket.Dial(ctx, addr, nil)
-	if err != nil {
-		die("dial", err)
-	}
-	ws.SetReadLimit(1 << 20) // 1 MiB — debrief with profiles can be large
-	defer ws.Close(websocket.StatusNormalClosure, "done")
-
-	send(ctx, ws, protocol.TypeConnect, protocol.ConnectMsg{
+	connected, err := g.Connect(ctx, ch, protocol.ConnectMsg{
 		DisplayName: "Test Diver",
 		ScenarioID:  "dive_18m",
 		TimeScale:   20,
 	})
-
-	env := recv(ctx, ws)
-	expect(env, protocol.TypeConnected)
-	var connected protocol.ConnectedMsg
-	if err := json.Unmarshal(env.Payload, &connected); err != nil {
-		die("unmarshal connected", err)
+	if err != nil {
+		die("connect", err)
 	}
 	playerID := connected.PlayerID
 	fmt.Printf("[x] Connected (player %s...) phase=%s\n", playerID[:8], connected.Phase)
@@ -86,18 +63,18 @@ func main() {
 			IsActive:      true,
 		}},
 	}
-	send(ctx, ws, protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{Plan: plan})
-	env = recv(ctx, ws)
+	send(ctx, g, ch, protocol.TypeUpdatePlan, protocol.UpdatePlanMsg{Plan: plan})
+	env := recv(ctx, ch)
 	expect(env, protocol.TypePlanUpdated)
 	fmt.Println("[x] Plan submitted (18m / 10min / Air)")
 
 	// --- Ready + lock plan → DIVING ---
-	send(ctx, ws, protocol.TypeSetReady, protocol.SetReadyMsg{Ready: true})
-	env = recv(ctx, ws)
+	send(ctx, g, ch, protocol.TypeSetReady, protocol.SetReadyMsg{Ready: true})
+	env = recv(ctx, ch)
 	expect(env, protocol.TypeReadyState)
 
-	send(ctx, ws, protocol.TypeLockPlan, protocol.LockPlanMsg{})
-	env = recv(ctx, ws)
+	send(ctx, g, ch, protocol.TypeLockPlan, protocol.LockPlanMsg{})
+	env = recv(ctx, ch)
 	expect(env, protocol.TypePhaseChanged)
 	fmt.Println("[x] Phase → DIVING")
 	fmt.Println()
@@ -115,7 +92,7 @@ func main() {
 	tickCount := 0
 
 	for {
-		env = recv(ctx, ws)
+		env = recv(ctx, ch)
 
 		switch env.Type {
 		case protocol.TypeMissionComplete:
@@ -262,11 +239,11 @@ func main() {
 		}
 
 		if newWing != currentWing {
-			send(ctx, ws, protocol.TypeSetRate, protocol.SetRateMsg{Rate: newWing})
+			send(ctx, g, ch, protocol.TypeSetRate, protocol.SetRateMsg{Rate: newWing})
 			currentWing = newWing
 		}
 		if newLung != currentLung {
-			send(ctx, ws, protocol.TypeSetLung, protocol.SetLungMsg{Input: newLung})
+			send(ctx, g, ch, protocol.TypeSetLung, protocol.SetLungMsg{Input: newLung})
 			currentLung = newLung
 		}
 	}
@@ -276,8 +253,8 @@ done:
 	fmt.Println("=== ALL CHECKS PASSED ===")
 	fmt.Println()
 	fmt.Println("Summary:")
-	fmt.Println("  [x] Server started (embedded)")
-	fmt.Println("  [x] WebSocket connection")
+	fmt.Println("  [x] Server started (in-process)")
+	fmt.Println("  [x] ChanConn connection")
 	fmt.Println("  [x] Connect → PLANNING")
 	fmt.Println("  [x] Plan submit + lock → DIVING")
 	fmt.Println("  [x] Real-time ticks with buoyancy physics")
@@ -286,20 +263,20 @@ done:
 	fmt.Println("  [x] Phase → DEBRIEF")
 }
 
-func send(ctx context.Context, ws *websocket.Conn, msgType string, payload any) {
+func send(ctx context.Context, g *hosted.Game, ch *transport.ChanConn, msgType string, payload any) {
 	env, err := protocol.MakeEnvelope(msgType, payload)
 	if err != nil {
 		die("make envelope", err)
 	}
-	if err := wsjson.Write(ctx, ws, env); err != nil {
-		die("write "+msgType, err)
+	if err := g.HandleMessage(ctx, ch, env); err != nil {
+		die("handle "+msgType, err)
 	}
 }
 
-func recv(ctx context.Context, ws *websocket.Conn) protocol.Envelope {
-	var env protocol.Envelope
-	if err := wsjson.Read(ctx, ws, &env); err != nil {
-		die("read", err)
+func recv(ctx context.Context, ch *transport.ChanConn) protocol.Envelope {
+	env, err := ch.Recv(ctx)
+	if err != nil {
+		die("recv", err)
 	}
 	return env
 }

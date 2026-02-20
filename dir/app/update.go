@@ -35,8 +35,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case connectedResult:
 		if m.connected {
-			// Already connected (race between observeCmd and manual connect).
-			// Discard the duplicate.
+			// Already connected — discard the duplicate.
 			if msg.game != nil {
 				msg.game.Disconnect(msg.chanConn)
 			}
@@ -46,11 +45,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		m.game = msg.game
 		m.chanConn = msg.chanConn
-		m.ownsSrv = msg.ownsGame
 		m.playerID = msg.playerID
 		m.connected = true
 
-		// Persist name for next session (skip for observe-mode auto-join)
+		// Persist name for next session
 		if msg.displayName != "" {
 			m.saveData.PlayerName = msg.displayName
 			m.saveData.Save()
@@ -93,14 +91,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, listenCmd(m.chanConn)
 
 	case ConnErrorMsg:
-		if !m.connected {
-			// Not connected yet — this is from observeCmd or a failed connect.
-			// Don't show on splash screen; just re-launch observe if available.
-			if m.game != nil {
-				return m, observeCmd(m.game)
-			}
-			return m, nil
-		}
 		errStr := "connection failed"
 		if msg.Err != nil {
 			errStr = msg.Err.Error()
@@ -125,7 +115,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.connect, cmd = m.connect.Update(msg)
 		// Check if connect view emitted a ConnectRequest
 		if req, ok := msg.(connect.ConnectRequest); ok {
-			return m, connectCmd(m.game, req)
+			return m, connectCmd(req)
 		}
 		return m, cmd
 
@@ -168,9 +158,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Handle continue → return to connect screen
 		if _, ok := msg.(debrief.ContinueMsg); ok {
 			m = m.returnToConnect()
-			if m.game != nil {
-				return m, observeCmd(m.game)
-			}
 			return m, nil
 		}
 		return m, cmd
@@ -188,12 +175,7 @@ func (m Model) returnToConnect() Model {
 		m.chanConn.Close()
 		m.chanConn = nil
 	}
-	if m.ownsSrv {
-		// Game was created in-process without -addr; just drop the reference.
-		m.game = nil
-	}
-	// If -addr was used, m.game stays set (shared with the Server).
-	m.ownsSrv = false
+	m.game = nil
 	m.connected = false
 
 	c := connect.New()

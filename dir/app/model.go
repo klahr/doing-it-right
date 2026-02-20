@@ -60,8 +60,6 @@ type Model struct {
 	view     ViewState
 	game     *hosted.Game
 	chanConn *transport.ChanConn
-	ownsSrv  bool           // true if we started the server (should stop on disconnect)
-	server   *hosted.Server // non-nil when -addr was used (keeps WS endpoint alive)
 	playerID string
 	saveData save.SaveData
 
@@ -76,36 +74,21 @@ type Model struct {
 	height    int
 }
 
-// Option configures the root model.
-type Option func(*Model)
-
-// WithServer sets a pre-started embedded server to reuse for all connections.
-func WithServer(srv *hosted.Server) Option {
-	return func(m *Model) {
-		m.server = srv
-		m.game = srv.Game
-	}
-}
-
 // New creates the root model.
-func New(opts ...Option) Model {
+func New() Model {
 	sd := save.Load()
 
 	c := connect.New()
 	c.SetSaveData(sd)
 	c.SetMissions(buildMissionOptions(sd))
 
-	m := Model{
+	return Model{
 		view:     ViewConnect,
 		connect:  c,
 		diving:   diving.New(),
 		debrief:  debrief.New(),
 		saveData: sd,
 	}
-	for _, opt := range opts {
-		opt(&m)
-	}
-	return m
 }
 
 // buildMissionOptions creates the connect screen's mission list from save data.
@@ -139,31 +122,7 @@ func buildMissionOptions(sd save.SaveData) []connect.MissionOption {
 }
 
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.connect.Init()}
-	if m.game != nil {
-		cmds = append(cmds, observeCmd(m.game))
-	}
-	return tea.Batch(cmds...)
-}
-
-// observeCmd blocks until a WS client creates a session, then auto-joins it.
-func observeCmd(g *hosted.Game) tea.Cmd {
-	return func() tea.Msg {
-		ch := transport.NewChanConn(256)
-		connected, err := g.Observe(context.Background(), ch)
-		if err != nil {
-			ch.Close()
-			return ConnErrorMsg{Err: err}
-		}
-		return connectedResult{
-			game:     g,
-			chanConn: ch,
-			playerID: connected.PlayerID,
-			phase:    connected.Phase,
-			scenario: connected.Scenario,
-			plan:     connected.Plan,
-		}
-	}
+	return m.connect.Init()
 }
 
 // listenCmd blocks on reading from the ChanConn and returns each message as a tea.Msg.
@@ -177,16 +136,11 @@ func listenCmd(ch *transport.ChanConn) tea.Cmd {
 	}
 }
 
-// connectCmd creates an in-process Game (if needed), opens a ChanConn, and connects directly.
-func connectCmd(existing *hosted.Game, req connect.ConnectRequest) tea.Cmd {
+// connectCmd creates an in-process Game, opens a ChanConn, and connects directly.
+func connectCmd(req connect.ConnectRequest) tea.Cmd {
 	return func() tea.Msg {
-		g := existing
-		ownsGame := false
-		if g == nil {
-			silentLog := slog.New(slog.NewTextHandler(io.Discard, nil))
-			g = hosted.NewGame(silentLog)
-			ownsGame = true
-		}
+		silentLog := slog.New(slog.NewTextHandler(io.Discard, nil))
+		g := hosted.NewGame(silentLog)
 
 		ch := transport.NewChanConn(256)
 		ctx := context.Background()
@@ -214,7 +168,6 @@ func connectCmd(existing *hosted.Game, req connect.ConnectRequest) tea.Cmd {
 		return connectedResult{
 			game:        g,
 			chanConn:    ch,
-			ownsGame:    ownsGame,
 			playerID:    connected.PlayerID,
 			phase:       connected.Phase,
 			scenario:    connected.Scenario,
@@ -228,7 +181,6 @@ func connectCmd(existing *hosted.Game, req connect.ConnectRequest) tea.Cmd {
 type connectedResult struct {
 	game        *hosted.Game
 	chanConn    *transport.ChanConn
-	ownsGame    bool // true if we created the Game (no -addr) and should discard on disconnect
 	playerID    string
 	phase       protocol.Phase
 	scenario    *protocol.Scenario

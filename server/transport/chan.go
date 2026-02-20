@@ -2,11 +2,26 @@ package transport
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 )
+
+// Sender is the transport-agnostic interface for sending messages to a client.
+type Sender interface {
+	WriteMessage(ctx context.Context, msgType string, payload any) error
+	WriteEnvelope(ctx context.Context, env protocol.Envelope) error
+	WriteError(ctx context.Context, code, message string) error
+}
+
+// ParsePayload unmarshals the envelope payload into the given type.
+func ParsePayload[T any](env protocol.Envelope) (T, error) {
+	var v T
+	err := json.Unmarshal(env.Payload, &v)
+	return v, err
+}
 
 // ErrChanClosed is returned by Recv when the channel has been closed.
 var ErrChanClosed = errors.New("channel connection closed")

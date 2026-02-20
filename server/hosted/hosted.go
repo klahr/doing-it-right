@@ -4,13 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"log/slog"
-	"net"
-	"net/http"
 	"sync"
-
-	"github.com/coder/websocket"
 
 	"git.sr.ht/~klahr/doing-it-right/protocol"
 	"git.sr.ht/~klahr/doing-it-right/server/game"
@@ -18,29 +13,19 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
-// Server is an embedded game server that exposes a WebSocket endpoint.
-type Server struct {
-	Addr string
-	Game *Game
-	srv  *http.Server
-}
-
 // Game holds the single-game server state.
-// The TUI and WebSocket clients both interact with it.
 type Game struct {
-	mu           sync.Mutex
-	session      *session.Session
-	handler      *game.Handler
-	log          *slog.Logger
-	sessionStart chan struct{} // closed when a session is created
+	mu      sync.Mutex
+	session *session.Session
+	handler *game.Handler
+	log     *slog.Logger
 }
 
-// NewGame creates a Game with no HTTP server (for TUI-only mode).
+// NewGame creates a Game.
 func NewGame(log *slog.Logger) *Game {
 	return &Game{
-		handler:      game.NewHandler(log),
-		log:          log,
-		sessionStart: make(chan struct{}),
+		handler: game.NewHandler(log),
+		log:     log,
 	}
 }
 
@@ -74,42 +59,6 @@ func (g *Game) HandleMessage(ctx context.Context, sender transport.Sender, env p
 	return g.handler.HandleMessage(ctx, sess, sender, env)
 }
 
-// Observe blocks until a session is created (by a WS client or Connect call),
-// then joins that session and returns the current state.
-// Used by the TUI to auto-join games started by external clients.
-func (g *Game) Observe(ctx context.Context, sender transport.Sender) (protocol.ConnectedMsg, error) {
-	g.mu.Lock()
-	ch := g.sessionStart
-	g.mu.Unlock()
-
-	select {
-	case <-ch:
-	case <-ctx.Done():
-		return protocol.ConnectedMsg{}, ctx.Err()
-	}
-
-	g.mu.Lock()
-	sess := g.session
-	g.mu.Unlock()
-
-	if sess == nil {
-		return protocol.ConnectedMsg{}, fmt.Errorf("session was cleared")
-	}
-
-	sess.AddConn(sender)
-
-	connected := protocol.ConnectedMsg{
-		PlayerID: sess.Player.ID,
-		Phase:    sess.GetPhase(),
-		Scenario: sess.Scenario,
-	}
-	if sess.Plan != nil {
-		plan := *sess.Plan
-		connected.Plan = &plan
-	}
-	return connected, nil
-}
-
 // Disconnect removes a sender from the session and resets if no connections remain.
 func (g *Game) Disconnect(sender transport.Sender) {
 	g.mu.Lock()
@@ -125,52 +74,8 @@ func (g *Game) Disconnect(sender transport.Sender) {
 		g.mu.Lock()
 		g.session = nil
 		g.handler.Reset()
-		g.sessionStart = make(chan struct{})
 		g.mu.Unlock()
 		g.log.Debug("all connections dropped, session cleared")
-	}
-}
-
-// NewMux creates an http.ServeMux with the /ws handler wired up.
-func NewMux(log *slog.Logger) (*http.ServeMux, *Game) {
-	g := NewGame(log)
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
-		g.handleWS(r.Context(), w, r)
-	})
-	return mux, g
-}
-
-// Start binds on 127.0.0.1:0 (random port) and begins serving.
-func Start(log *slog.Logger) (*Server, error) {
-	return StartOn("127.0.0.1:0", log)
-}
-
-// StartOn binds on the given address and begins serving.
-func StartOn(addr string, log *slog.Logger) (*Server, error) {
-	mux, g := NewMux(log)
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return nil, err
-	}
-
-	srv := &http.Server{Handler: mux}
-	s := &Server{
-		Addr: ln.Addr().String(),
-		Game: g,
-		srv:  srv,
-	}
-
-	go srv.Serve(ln)
-
-	return s, nil
-}
-
-// Stop shuts down the server.
-func (s *Server) Stop() {
-	if s != nil && s.srv != nil {
-		s.srv.Close()
 	}
 }
 
@@ -178,56 +83,6 @@ func newPlayerID() string {
 	b := make([]byte, 16)
 	rand.Read(b)
 	return hex.EncodeToString(b)
-}
-
-func (g *Game) handleWS(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	conn, err := transport.Accept(w, r)
-	if err != nil {
-		g.log.Error("websocket accept failed", "err", err)
-		return
-	}
-	defer conn.Close(websocket.StatusNormalClosure, "goodbye")
-
-	g.log.Debug("new websocket connection", "remote", r.RemoteAddr)
-
-	// Read first message — must be "connect"
-	env, err := conn.ReadEnvelope(ctx)
-	if err != nil {
-		g.log.Warn("failed to read initial message", "err", err)
-		return
-	}
-
-	if env.Type != protocol.TypeConnect {
-		conn.WriteError(ctx, "invalid_message", "first message must be connect")
-		return
-	}
-
-	msg, err := transport.ParsePayload[protocol.ConnectMsg](env)
-	if err != nil {
-		conn.WriteError(ctx, "invalid_payload", err.Error())
-		return
-	}
-
-	connected, connErr := g.Connect(ctx, conn, msg)
-	if connErr != nil {
-		conn.WriteError(ctx, "connect_failed", connErr.Error())
-		return
-	}
-	conn.WriteMessage(ctx, protocol.TypeConnected, connected)
-
-	// Message loop
-	for {
-		env, err := conn.ReadEnvelope(ctx)
-		if err != nil {
-			g.log.Debug("connection closed", "err", err)
-			g.Disconnect(conn)
-			return
-		}
-
-		if err := g.HandleMessage(ctx, conn, env); err != nil {
-			g.log.Warn("message handling error", "type", env.Type, "err", err)
-		}
-	}
 }
 
 // getOrCreateSession returns the existing session or creates a new one.
@@ -270,7 +125,6 @@ func (g *Game) getOrCreateSession(msg protocol.ConnectMsg) *session.Session {
 	}
 
 	g.session = sess
-	close(g.sessionStart) // notify observers
 	return sess
 }
 
