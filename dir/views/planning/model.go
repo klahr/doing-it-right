@@ -929,6 +929,14 @@ func (m Model) viewPlan(width int) string {
 	sb.WriteString(fmt.Sprintf("%s%-6s %s\n",
 		leadCursor, "Lead:", leadStyle.Render(fmt.Sprintf("%.0f kg", m.Plan.WeightbeltKg))))
 
+	// Buoyancy summary
+	sinkKg := m.Plan.WeightbeltKg + m.Plan.ResolveBackplateInWaterKg()
+	surfBuoy := m.Plan.Gear.SuitBuoyKg
+	netKg := sinkKg - surfBuoy
+	wingL := m.Plan.ResolveWingCapacityL()
+	sb.WriteString(components.SubtleStyle.Render(
+		fmt.Sprintf("    ↓ %.1f kg  ↑ suit %.1f kg  net %.1f kg / %dL wing", sinkKg, surfBuoy, netKg, int(wingL))) + "\n")
+
 	if focusGear {
 		sb.WriteString(components.SubtleStyle.Render("  ↑↓: row  ←→: cycle/adjust") + "\n")
 	}
