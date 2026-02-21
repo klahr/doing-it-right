@@ -3,7 +3,7 @@
 Single-player technical diving simulator. Select a mission, plan the dive,
 execute it in real time, and debrief the results.
 
-Go simulation engine with a terminal UI built on [Bubble Tea](https://github.com/charmbracelet/bubbletea). The server runs in-process.
+Go simulation engine with a terminal UI built on [Bubble Tea](https://github.com/charmbracelet/bubbletea).
 
 ![Diving view](screenshot.png)
 
@@ -57,7 +57,7 @@ docker run -it -v ~/.doing-it-right:/root/.doing-it-right doing-it-right
 
 ## Simulation
 
-The physics engine ticks at 20 Hz. Each diver is simulated independently through a resolve pipeline: input validation, buoyancy-driven movement, gas consumption, decompression model update, and physiology.
+The physics engine ticks at 20 Hz. The diver is simulated through a resolve pipeline: input validation, buoyancy-driven movement, gas consumption, decompression model update, and physiology.
 
 - **Decompression** -- Buhlmann ZHL-16C with configurable gradient factors. Tracks ceiling, NDL, and TTS.
 - **Buoyancy** -- Wing inflation/deflation, suit compression, lung volume, and drag. The diver is free-flying; there is no automatic depth hold.
@@ -70,8 +70,8 @@ The physics engine ticks at 20 Hz. Each diver is simulated independently through
 Four Go modules sharing a zero-dependency `protocol/` module:
 
 - **`protocol/`** -- Message types, dive plan builder, gear/gas presets.
-- **`server/`** -- Simulation engine, game phase handler, session management.
-- **`dir/`** -- Terminal UI with embedded server. One view per game phase.
+- **`engine/`** -- Simulation engine, game phase handler, session management.
+- **`dir/`** -- Terminal UI with embedded engine. One view per game phase.
 - **`playtest/`** -- Headless integration test with an AI diver.
 
 ## License
