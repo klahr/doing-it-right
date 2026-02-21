@@ -1,4 +1,4 @@
-module git.sr.ht/~klahr/doing-it-right/server
+module git.sr.ht/~klahr/doing-it-right/engine
 
 go 1.25.7
 

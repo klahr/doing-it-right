@@ -5,9 +5,8 @@ import (
 	"log/slog"
 	"sync"
 
+	"git.sr.ht/~klahr/doing-it-right/engine"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/session"
-	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
 // Handler processes game messages based on the current phase.
@@ -35,7 +34,7 @@ func (h *Handler) Reset() {
 }
 
 // HandleMessage processes a message from a connection.
-func (h *Handler) HandleMessage(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
+func (h *Handler) HandleMessage(ctx context.Context, sess *engine.Session, conn engine.Sender, env protocol.Envelope) error {
 	switch sess.GetPhase() {
 	case protocol.PhasePlanning:
 		return h.handlePlanning(ctx, sess, conn, env)
@@ -49,6 +48,6 @@ func (h *Handler) HandleMessage(ctx context.Context, sess *session.Session, conn
 }
 
 // sendError sends an error message to a single connection.
-func sendError(ctx context.Context, conn transport.Sender, code, message string) error {
+func sendError(ctx context.Context, conn engine.Sender, code, message string) error {
 	return conn.WriteError(ctx, code, message)
 }

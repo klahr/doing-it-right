@@ -1,4 +1,4 @@
-package session
+package engine
 
 import "git.sr.ht/~klahr/doing-it-right/protocol"
 

@@ -6,10 +6,9 @@ import (
 	"sync"
 	"time"
 
+	"git.sr.ht/~klahr/doing-it-right/engine"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/session"
-	"git.sr.ht/~klahr/doing-it-right/server/sim"
-	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
 // diveState tracks the simulation engine for the session.
@@ -20,7 +19,7 @@ type diveState struct {
 }
 
 // initDive creates the engine and starts the autonomous ticker goroutine.
-func (h *Handler) initDive(ctx context.Context, sess *session.Session) {
+func (h *Handler) initDive(ctx context.Context, sess *engine.Session) {
 	players := sess.PlayerInfos()
 	engine := sim.NewEngine(sess.Plan, sess.Scenario, sess.TimeScale, players)
 
@@ -40,7 +39,7 @@ func (h *Handler) initDive(ctx context.Context, sess *session.Session) {
 
 // runTicker ticks the simulation and broadcasts state.
 // With TimeScale > 1, multiple sim ticks run per real tick for faster-than-realtime.
-func (h *Handler) runTicker(ctx context.Context, sess *session.Session, state *diveState) {
+func (h *Handler) runTicker(ctx context.Context, sess *engine.Session, state *diveState) {
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -87,7 +86,7 @@ func (h *Handler) runTicker(ctx context.Context, sess *session.Session, state *d
 	}
 }
 
-func (h *Handler) handleDiving(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
+func (h *Handler) handleDiving(ctx context.Context, sess *engine.Session, conn engine.Sender, env protocol.Envelope) error {
 	switch env.Type {
 	case protocol.TypeSetRate:
 		return h.handleSetRate(ctx, sess, conn, env)
@@ -119,8 +118,8 @@ func (h *Handler) getDiveState() *diveState {
 	return h.dive
 }
 
-func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
-	msg, err := transport.ParsePayload[protocol.SetRateMsg](env)
+func (h *Handler) handleSetRate(ctx context.Context, sess *engine.Session, conn engine.Sender, env protocol.Envelope) error {
+	msg, err := engine.ParsePayload[protocol.SetRateMsg](env)
 	if err != nil {
 		return sendError(ctx, conn, "invalid_payload", err.Error())
 	}
@@ -132,8 +131,8 @@ func (h *Handler) handleSetRate(ctx context.Context, sess *session.Session, conn
 	return nil
 }
 
-func (h *Handler) handleSetLung(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
-	msg, err := transport.ParsePayload[protocol.SetLungMsg](env)
+func (h *Handler) handleSetLung(ctx context.Context, sess *engine.Session, conn engine.Sender, env protocol.Envelope) error {
+	msg, err := engine.ParsePayload[protocol.SetLungMsg](env)
 	if err != nil {
 		return sendError(ctx, conn, "invalid_payload", err.Error())
 	}
@@ -145,8 +144,8 @@ func (h *Handler) handleSetLung(ctx context.Context, sess *session.Session, conn
 	return nil
 }
 
-func (h *Handler) handleCommand(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
-	msg, err := transport.ParsePayload[protocol.CommandMsg](env)
+func (h *Handler) handleCommand(ctx context.Context, sess *engine.Session, conn engine.Sender, env protocol.Envelope) error {
+	msg, err := engine.ParsePayload[protocol.CommandMsg](env)
 	if err != nil {
 		return sendError(ctx, conn, "invalid_payload", err.Error())
 	}
@@ -158,7 +157,7 @@ func (h *Handler) handleCommand(ctx context.Context, sess *session.Session, conn
 	return nil
 }
 
-func (h *Handler) generateDebrief(ctx context.Context, sess *session.Session, state *diveState) {
+func (h *Handler) generateDebrief(ctx context.Context, sess *engine.Session, state *diveState) {
 	state.mu.Lock()
 	var divers []protocol.DiverDebrief
 	for _, d := range state.engine.Divers {

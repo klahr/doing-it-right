@@ -2,10 +2,10 @@ package resolve
 
 import (
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/buoyancy"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/deco"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/gas"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/physiology"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/buoyancy"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/deco"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/gas"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/physiology"
 )
 
 // DiverData is a mutable reference to a diver's state used during resolution.

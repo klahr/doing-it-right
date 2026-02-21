@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"git.sr.ht/~klahr/doing-it-right/server/sim/gas"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/gas"
 )
 
 func approxEq(a, b, tol float64) bool {

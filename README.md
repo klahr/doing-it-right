@@ -3,7 +3,7 @@
 Single-player technical diving simulator. Select a mission, plan the dive,
 execute it in real time, and debrief the results.
 
-Go simulation engine with a terminal UI built on [Bubble Tea](https://github.com/charmbracelet/bubbletea). The game server runs in-process; an optional WebSocket endpoint lets external clients connect.
+Go simulation engine with a terminal UI built on [Bubble Tea](https://github.com/charmbracelet/bubbletea). The server runs in-process.
 
 ![Diving view](screenshot.png)
 
@@ -20,20 +20,6 @@ make test           # runs all module tests
 
 ```sh
 ./bin/dir
-```
-
-### Expose WebSocket for external clients
-
-```sh
-./bin/dir -addr :8080
-```
-
-The TUI shows the splash screen as usual. External clients (AI agents, the playtest harness) can connect via `ws://localhost:8080/ws`.
-
-### Headless server (no TUI)
-
-```sh
-./bin/dir -addr :8080 -headless
 ```
 
 ### Docker
@@ -81,13 +67,12 @@ The physics engine ticks at 20 Hz. Each diver is simulated independently through
 
 ## Architecture
 
-Three Go modules sharing a zero-dependency `protocol/` module:
+Four Go modules sharing a zero-dependency `protocol/` module:
 
 - **`protocol/`** -- Message types, dive plan builder, gear/gas presets.
-- **`server/`** -- Simulation engine, game phase handler, session management, WebSocket transport.
-- **`dir/`** -- Terminal UI, embedded server startup. One view per game phase.
-
-All messages use a JSON envelope (`{"type":"...","payload":{...}}`) over WebSocket.
+- **`server/`** -- Simulation engine, game phase handler, session management.
+- **`dir/`** -- Terminal UI with embedded server. One view per game phase.
+- **`playtest/`** -- Headless integration test with an AI diver.
 
 ## License
 

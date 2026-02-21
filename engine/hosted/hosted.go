@@ -7,16 +7,15 @@ import (
 	"log/slog"
 	"sync"
 
+	"git.sr.ht/~klahr/doing-it-right/engine"
+	"git.sr.ht/~klahr/doing-it-right/engine/game"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/game"
-	"git.sr.ht/~klahr/doing-it-right/server/session"
-	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
 // Game holds the single-game server state.
 type Game struct {
 	mu      sync.Mutex
-	session *session.Session
+	session *engine.Session
 	handler *game.Handler
 	log     *slog.Logger
 }
@@ -31,7 +30,7 @@ func NewGame(log *slog.Logger) *Game {
 
 // Connect processes a connect message from a sender. It creates or joins the
 // session, registers the sender, and returns the ConnectedMsg.
-func (g *Game) Connect(ctx context.Context, sender transport.Sender, msg protocol.ConnectMsg) (protocol.ConnectedMsg, error) {
+func (g *Game) Connect(ctx context.Context, sender engine.Sender, msg protocol.ConnectMsg) (protocol.ConnectedMsg, error) {
 	sess := g.getOrCreateSession(msg)
 	sess.AddConn(sender)
 
@@ -48,7 +47,7 @@ func (g *Game) Connect(ctx context.Context, sender transport.Sender, msg protoco
 }
 
 // HandleMessage routes an envelope from a sender to the game handler.
-func (g *Game) HandleMessage(ctx context.Context, sender transport.Sender, env protocol.Envelope) error {
+func (g *Game) HandleMessage(ctx context.Context, sender engine.Sender, env protocol.Envelope) error {
 	g.mu.Lock()
 	sess := g.session
 	g.mu.Unlock()
@@ -60,7 +59,7 @@ func (g *Game) HandleMessage(ctx context.Context, sender transport.Sender, env p
 }
 
 // Disconnect removes a sender from the session and resets if no connections remain.
-func (g *Game) Disconnect(sender transport.Sender) {
+func (g *Game) Disconnect(sender engine.Sender) {
 	g.mu.Lock()
 	sess := g.session
 	g.mu.Unlock()
@@ -86,7 +85,7 @@ func newPlayerID() string {
 }
 
 // getOrCreateSession returns the existing session or creates a new one.
-func (g *Game) getOrCreateSession(msg protocol.ConnectMsg) *session.Session {
+func (g *Game) getOrCreateSession(msg protocol.ConnectMsg) *engine.Session {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
@@ -94,7 +93,7 @@ func (g *Game) getOrCreateSession(msg protocol.ConnectMsg) *session.Session {
 		return g.session
 	}
 
-	sess := session.NewSession(g.log)
+	sess := engine.NewSession(g.log)
 
 	// Set scenario
 	if msg.Scenario != nil {
@@ -117,7 +116,7 @@ func (g *Game) getOrCreateSession(msg protocol.ConnectMsg) *session.Session {
 	if sacRate <= 0 {
 		sacRate = protocol.DefaultSACRate
 	}
-	sess.Player = session.Player{
+	sess.Player = engine.Player{
 		ID:            newPlayerID(),
 		DisplayName:   msg.DisplayName,
 		DiverWeightKg: diverWeight,

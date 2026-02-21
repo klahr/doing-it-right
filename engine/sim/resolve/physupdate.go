@@ -2,7 +2,7 @@ package resolve
 
 import (
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/gas"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/gas"
 )
 
 // ApplyPhysiology updates all physiology systems for a turn.

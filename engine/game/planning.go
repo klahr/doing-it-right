@@ -3,15 +3,14 @@ package game
 import (
 	"context"
 
+	"git.sr.ht/~klahr/doing-it-right/engine"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/session"
-	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
-func (h *Handler) handlePlanning(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
+func (h *Handler) handlePlanning(ctx context.Context, sess *engine.Session, conn engine.Sender, env protocol.Envelope) error {
 	switch env.Type {
 	case protocol.TypeUpdatePlan:
-		msg, err := transport.ParsePayload[protocol.UpdatePlanMsg](env)
+		msg, err := engine.ParsePayload[protocol.UpdatePlanMsg](env)
 		if err != nil {
 			return sendError(ctx, conn, "invalid_payload", err.Error())
 		}
@@ -25,7 +24,7 @@ func (h *Handler) handlePlanning(ctx context.Context, sess *session.Session, con
 		return nil
 
 	case protocol.TypeSetReady:
-		msg, err := transport.ParsePayload[protocol.SetReadyMsg](env)
+		msg, err := engine.ParsePayload[protocol.SetReadyMsg](env)
 		if err != nil {
 			return sendError(ctx, conn, "invalid_payload", err.Error())
 		}

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/sim"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim"
 )
 
 // Proportional control constants — must match playtest/test_100m_trimix.go

@@ -4,7 +4,7 @@ import (
 	"math"
 
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/gas"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/gas"
 )
 
 // GradeInput holds the metrics needed to compute a dive grade.

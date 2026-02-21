@@ -14,8 +14,8 @@ import (
 	"git.sr.ht/~klahr/doing-it-right/dir/views/diving"
 	"git.sr.ht/~klahr/doing-it-right/dir/views/planning"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/hosted"
-	"git.sr.ht/~klahr/doing-it-right/server/transport"
+	"git.sr.ht/~klahr/doing-it-right/engine"
+	"git.sr.ht/~klahr/doing-it-right/engine/hosted"
 )
 
 // ViewState tracks which view is active.
@@ -32,7 +32,7 @@ const (
 type Model struct {
 	view     ViewState
 	game     *hosted.Game
-	chanConn *transport.ChanConn
+	chanConn *engine.ChanConn
 	playerID string
 	saveData save.SaveData
 
@@ -99,7 +99,7 @@ func (m Model) Init() tea.Cmd {
 }
 
 // listenCmd blocks on reading from the ChanConn and returns each message as a tea.Msg.
-func listenCmd(ch *transport.ChanConn) tea.Cmd {
+func listenCmd(ch *engine.ChanConn) tea.Cmd {
 	return func() tea.Msg {
 		env, err := ch.Recv(context.Background())
 		if err != nil {
@@ -115,7 +115,7 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 		silentLog := slog.New(slog.NewTextHandler(io.Discard, nil))
 		g := hosted.NewGame(silentLog)
 
-		ch := transport.NewChanConn(256)
+		ch := engine.NewChanConn(256)
 		ctx := context.Background()
 
 		connectMsg := protocol.ConnectMsg{
@@ -153,7 +153,7 @@ func connectCmd(req connect.ConnectRequest) tea.Cmd {
 // connectedResult is an internal message carrying the game + channel + session info.
 type connectedResult struct {
 	game        *hosted.Game
-	chanConn    *transport.ChanConn
+	chanConn    *engine.ChanConn
 	playerID    string
 	phase       protocol.Phase
 	scenario    *protocol.Scenario

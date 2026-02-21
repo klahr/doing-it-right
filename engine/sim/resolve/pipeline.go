@@ -2,7 +2,7 @@ package resolve
 
 import (
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/environment"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/environment"
 )
 
 // TurnContext holds all the data needed to resolve a turn.

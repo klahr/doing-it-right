@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/hosted"
-	"git.sr.ht/~klahr/doing-it-right/server/transport"
+	"git.sr.ht/~klahr/doing-it-right/engine"
+	"git.sr.ht/~klahr/doing-it-right/engine/hosted"
 )
 
 // Proportional control constants (tuned to match engine_playtest_test.go)
@@ -31,7 +31,7 @@ func main() {
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	g := hosted.NewGame(log)
-	ch := transport.NewChanConn(256)
+	ch := engine.NewChanConn(256)
 
 	fmt.Println("=== Solo Dive Mission ===")
 	fmt.Println()
@@ -263,7 +263,7 @@ done:
 	fmt.Println("  [x] Phase → DEBRIEF")
 }
 
-func send(ctx context.Context, g *hosted.Game, ch *transport.ChanConn, msgType string, payload any) {
+func send(ctx context.Context, g *hosted.Game, ch *engine.ChanConn, msgType string, payload any) {
 	env, err := protocol.MakeEnvelope(msgType, payload)
 	if err != nil {
 		die("make envelope", err)
@@ -273,7 +273,7 @@ func send(ctx context.Context, g *hosted.Game, ch *transport.ChanConn, msgType s
 	}
 }
 
-func recv(ctx context.Context, ch *transport.ChanConn) protocol.Envelope {
+func recv(ctx context.Context, ch *engine.ChanConn) protocol.Envelope {
 	env, err := ch.Recv(ctx)
 	if err != nil {
 		die("recv", err)

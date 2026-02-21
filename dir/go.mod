@@ -4,7 +4,7 @@ go 1.25.7
 
 require (
 	git.sr.ht/~klahr/doing-it-right/protocol v0.0.0
-	git.sr.ht/~klahr/doing-it-right/server v0.0.0
+	git.sr.ht/~klahr/doing-it-right/engine v0.0.0
 	github.com/charmbracelet/bubbles v0.20.0
 	github.com/charmbracelet/bubbletea v1.3.5
 	github.com/charmbracelet/lipgloss v1.1.0
@@ -34,4 +34,4 @@ require (
 
 replace git.sr.ht/~klahr/doing-it-right/protocol => ../protocol
 
-replace git.sr.ht/~klahr/doing-it-right/server => ../server
+replace git.sr.ht/~klahr/doing-it-right/engine => ../engine

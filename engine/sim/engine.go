@@ -6,12 +6,12 @@ import (
 	"sync"
 
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/buoyancy"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/deco"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/environment"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/gas"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/physiology"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/resolve"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/buoyancy"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/deco"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/environment"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/gas"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/physiology"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/resolve"
 )
 
 // DiverState holds the full internal state of a diver during the simulation.

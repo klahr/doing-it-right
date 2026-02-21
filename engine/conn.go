@@ -1,4 +1,4 @@
-package transport
+package engine
 
 import (
 	"context"
@@ -27,7 +27,7 @@ func ParsePayload[T any](env protocol.Envelope) (T, error) {
 var ErrChanClosed = errors.New("channel connection closed")
 
 // ChanConn is an in-process Sender backed by a buffered channel.
-// The TUI uses it instead of a WebSocket when the server is embedded.
+// The TUI uses it when the server is embedded.
 type ChanConn struct {
 	ch     chan protocol.Envelope
 	mu     sync.Mutex

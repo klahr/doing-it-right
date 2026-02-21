@@ -3,7 +3,7 @@ package deco
 import (
 	"math"
 
-	"git.sr.ht/~klahr/doing-it-right/server/sim/gas"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/gas"
 )
 
 const numCompartments = 16

@@ -3,12 +3,11 @@ package game
 import (
 	"context"
 
+	"git.sr.ht/~klahr/doing-it-right/engine"
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/session"
-	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
-func (h *Handler) handleDebrief(ctx context.Context, sess *session.Session, conn transport.Sender, env protocol.Envelope) error {
+func (h *Handler) handleDebrief(ctx context.Context, sess *engine.Session, conn engine.Sender, env protocol.Envelope) error {
 	switch env.Type {
 	case protocol.TypeRequestState:
 		state := sess.StateSync()

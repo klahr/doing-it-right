@@ -1,7 +1,7 @@
 FROM golang:1.25-alpine AS build
 WORKDIR /src
 COPY protocol/ protocol/
-COPY server/ server/
+COPY engine/ engine/
 COPY dir/ dir/
 RUN cd dir && go build -o /bin/dir .
 

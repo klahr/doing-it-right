@@ -1,4 +1,4 @@
-package session
+package engine
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/transport"
 )
 
 // Session represents the single game with one diver and multiple connections.
@@ -14,7 +13,7 @@ type Session struct {
 	mu       sync.RWMutex
 	Phase    protocol.Phase
 	Player   Player
-	conns    []transport.Sender
+	conns    []Sender
 	Plan     *protocol.DivePlan
 	Scenario *protocol.Scenario
 	TimeScale int // simulation speed multiplier (1 = normal)
@@ -31,7 +30,7 @@ func NewSession(log *slog.Logger) *Session {
 }
 
 // AddConn adds a connection to the session.
-func (s *Session) AddConn(conn transport.Sender) {
+func (s *Session) AddConn(conn Sender) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.conns = append(s.conns, conn)
@@ -39,7 +38,7 @@ func (s *Session) AddConn(conn transport.Sender) {
 }
 
 // RemoveConn removes a connection from the session.
-func (s *Session) RemoveConn(conn transport.Sender) {
+func (s *Session) RemoveConn(conn Sender) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, c := range s.conns {
@@ -51,7 +50,7 @@ func (s *Session) RemoveConn(conn transport.Sender) {
 	}
 }
 
-// ConnectedCount returns the number of active WebSocket connections.
+// ConnectedCount returns the number of active connections.
 func (s *Session) ConnectedCount() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -72,7 +71,7 @@ func (s *Session) AllReady() bool {
 	return s.Player.IsReady
 }
 
-// Broadcast sends a message to all connected WebSocket connections.
+// Broadcast sends a message to all connections.
 func (s *Session) Broadcast(ctx context.Context, msgType string, payload any) {
 	env, err := protocol.MakeEnvelope(msgType, payload)
 	if err != nil {
@@ -85,7 +84,7 @@ func (s *Session) Broadcast(ctx context.Context, msgType string, payload any) {
 // BroadcastEnvelope sends a pre-built envelope to all connections.
 func (s *Session) BroadcastEnvelope(ctx context.Context, env protocol.Envelope) {
 	s.mu.RLock()
-	conns := make([]transport.Sender, len(s.conns))
+	conns := make([]Sender, len(s.conns))
 	copy(conns, s.conns)
 	s.mu.RUnlock()
 

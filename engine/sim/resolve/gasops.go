@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"git.sr.ht/~klahr/doing-it-right/protocol"
-	"git.sr.ht/~klahr/doing-it-right/server/sim/gas"
+	"git.sr.ht/~klahr/doing-it-right/engine/sim/gas"
 )
 
 // ApplyGasOps handles gas switches and consumption for a turn.
