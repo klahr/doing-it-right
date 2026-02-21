@@ -216,23 +216,23 @@ func (m Model) handleKey(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m, func() tea.Msg { return SetRateMsg{Rate: rate} }
 
 	case "h", "H":
-		// Exhale — lung input -1; auto-releases after 200ms without repeat
+		// Exhale — lung input -1; auto-releases after 500ms without repeat
 		m.lungInput = -1
 		m.lungSeq++
 		seq := m.lungSeq
 		return m, tea.Batch(
 			func() tea.Msg { return SetLungInputMsg{Input: -1} },
-			tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return lungReleaseMsg{seq: seq} }),
+			tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg { return lungReleaseMsg{seq: seq} }),
 		)
 
 	case "l", "L":
-		// Inhale — lung input +1; auto-releases after 200ms without repeat
+		// Inhale — lung input +1; auto-releases after 500ms without repeat
 		m.lungInput = 1
 		m.lungSeq++
 		seq := m.lungSeq
 		return m, tea.Batch(
 			func() tea.Msg { return SetLungInputMsg{Input: 1} },
-			tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return lungReleaseMsg{seq: seq} }),
+			tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg { return lungReleaseMsg{seq: seq} }),
 		)
 
 	case "0", " ":

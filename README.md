@@ -1,44 +1,36 @@
 # Doing It Right
 
-Single-player technical diving simulator. Select a mission, plan the dive,
-execute it in real time, and debrief the results.
-
-Go simulation engine with a terminal UI built on [Bubble Tea](https://github.com/charmbracelet/bubbletea).
+A single-player technical diving simulator that runs in your terminal.
+Pick a mission, plan the dive, execute it in real time, and debrief the results.
 
 ![Diving view](screenshot.png)
 
-## Build
+## Install
 
-Requires Go 1.25+.
-
-```sh
-make build          # builds bin/dir
-make test           # runs all module tests
-```
-
-## Run
+Requires [Go 1.25+](https://go.dev/dl/).
 
 ```sh
+make build
 ./bin/dir
 ```
 
-### Docker
+Or with Docker:
 
 ```sh
 docker build -t doing-it-right .
 docker run -it -v ~/.doing-it-right:/root/.doing-it-right doing-it-right
 ```
 
-## Game Flow
+## How to Play
 
-1. **Connect** -- Enter a name, select a mission.
-2. **Planning** -- Set depth, bottom time, gradient factors, gas mixes, and gear. Lock the plan when ready.
-3. **Diving** -- Real-time buoyancy simulation. Inflate/deflate wing, control breathing, switch gas, deploy DSMB, or abort.
-4. **Debrief** -- Review the dive profile, violations, and grade (A--F). Best grades are saved per mission.
+1. **Connect** -- Enter your name and select a mission.
+2. **Plan** -- Choose your depth, bottom time, gradient factors, gas mixes, and gear. Lock the plan when you're ready.
+3. **Dive** -- Control your buoyancy in real time. Inflate or deflate your wing, control your breathing, switch gas, deploy a DSMB, or abort if things go wrong.
+4. **Debrief** -- See your dive profile, any violations, and your grade (A--F). Your best grade is saved for each mission.
 
 ## Missions
 
-12 missions from Open Water to deep trimix, graded by certification level:
+12 missions progressing from beginner to advanced technical diving:
 
 | # | Name | Depth | Rating |
 |---|------|-------|--------|
@@ -55,24 +47,17 @@ docker run -it -v ~/.doing-it-right:/root/.doing-it-right doing-it-right
 | 11 | Heavy Deco | 85 m | Tech |
 | 12 | The Hundred | 100 m | Tech |
 
-## Simulation
+Complete a mission to unlock the next one. There is also a free dive mode with no target.
 
-The physics engine ticks at 20 Hz. The diver is simulated through a resolve pipeline: input validation, buoyancy-driven movement, gas consumption, decompression model update, and physiology.
+## What's Simulated
 
-- **Decompression** -- Buhlmann ZHL-16C with configurable gradient factors. Tracks ceiling, NDL, and TTS.
-- **Buoyancy** -- Wing inflation/deflation, suit compression, lung volume, and drag. The diver is free-flying; there is no automatic depth hold.
-- **Gas** -- PPO2, consumption at depth (SAC-based), cylinder tracking, gas switching.
-- **Physiology** -- CNS oxygen clock, nitrogen narcosis (END), thermal stress, fatigue, workload, and stress.
-- **Grading** -- A--F based on violations (ceiling breach, fast ascent, high PPO2, skipped safety stop, etc.).
+There is no automatic depth hold -- you are free-flying. Manage your buoyancy or the dive manages you.
 
-## Architecture
-
-Four Go modules sharing a zero-dependency `protocol/` module:
-
-- **`protocol/`** -- Message types, dive plan builder, gear/gas presets.
-- **`engine/`** -- Simulation engine, game phase handler, session management.
-- **`dir/`** -- Terminal UI with embedded engine. One view per game phase.
-- **`playtest/`** -- Headless integration test with an AI diver.
+- **Decompression** -- Buhlmann ZHL-16C with configurable gradient factors. The HUD shows your ceiling, no-deco limit, and time to surface.
+- **Buoyancy** -- Wing inflation, suit compression, lung volume, and drag all affect your depth. Breathe in to rise, breathe out to sink.
+- **Gas** -- PPO2, consumption at depth, cylinder pressure, and gas switching. Plan your mixes or you'll run out.
+- **Physiology** -- Oxygen toxicity (CNS clock), nitrogen narcosis, thermal stress, fatigue, and stress. Push too hard and things spiral.
+- **Grading** -- A through F. Ceiling breaches, fast ascents, high PPO2, skipped safety stops, and other violations bring your grade down.
 
 ## License
 
